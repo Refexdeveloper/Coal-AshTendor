@@ -771,8 +771,6 @@ async function searchWords(
   place: { heading: string; newHeading: string; minCrore: number; type?: string } = { heading: "", newHeading: "", minCrore: 0 },
 ) {
   const word = raw.replace(/\s+/g, " ").trim();
-  if (!word) throw new WorkflowError("Type a word first.");
-  if (word.length > 120) throw new WorkflowError("Keep it under 120 characters.");
   const { formatKeywordHeadings, headingType, OTHER_HEADING, parseKeywordHeadings } = await import("./site-keywords");
   const { siteExcludedBy } = await import("./site-watch");
   const gem = await import("./gem");
@@ -783,6 +781,52 @@ async function searchWords(
       .split(/[,\n;]+/)
       .map((item) => item.trim())
       .filter(Boolean);
+  if (intent === "search-heading" || intent === "search-heading-amount") {
+    /* heading intents validated below; word is optional for search-heading */
+  } else {
+    if (!word) throw new WorkflowError("Type a word first.");
+    if (word.length > 120) throw new WorkflowError("Keep it under 120 characters.");
+  }
+  if (intent === "search-heading") {
+    const fresh = place.newHeading.replace(/[|#\n]/g, " ").replace(/\s+/g, " ").trim();
+    if (!fresh) throw new WorkflowError("Type the new heading's name.");
+    if (fresh.length > 80) throw new WorkflowError("Keep the heading under 80 characters.");
+    const groups = parseKeywordHeadings(sitePortal.keywords || "").map((group) => ({ ...group, keywords: [...group.keywords] }));
+    if (groups.some((group) => group.heading.toLowerCase() === fresh.toLowerCase())) {
+      throw new WorkflowError(`Heading “${fresh}” is already there.`);
+    }
+    const type = place.type === "Ash" || place.type === "Coal" ? place.type : headingType(fresh);
+    const minCrore = Math.max(0, place.minCrore);
+    const addWord = Boolean(word && word.toLowerCase() !== fresh.toLowerCase());
+    if (addWord && /[,;]/.test(word)) throw new WorkflowError("Use a keyword without commas or semicolons.");
+    if (addWord && /^#/.test(word)) throw new WorkflowError("A keyword cannot start with #.");
+    groups.push({ heading: fresh, type, minCrore, keywords: addWord ? [word] : [] });
+    const gemWords = commaList(gemPortal.keywords);
+    const nextGem = addWord && !gemWords.some(same) ? [...gemWords, word] : gemWords;
+    if (!groups.some((group) => group.keywords.length) && !nextGem.length) {
+      throw new WorkflowError("Add a first keyword with this heading, or keep at least one GeM keyword.");
+    }
+    await db.portal.update({ where: { id: sitePortal.id }, data: { keywords: formatKeywordHeadings(groups) } });
+    if (nextGem.length !== gemWords.length) await db.portal.update({ where: { id: gemPortal.id }, data: { keywords: nextGem.join(", ") } });
+    const amount = minCrore ? `above ₹${minCrore} Cr` : "any value";
+    return {
+      ok: addWord
+        ? `Heading “${fresh}” (${amount}, ${type}) added with keyword “${word}”. Press Re-run search to find its tenders.`
+        : `Heading “${fresh}” (${amount}, ${type}) added. Add keywords under it, then Re-run search.`,
+    };
+  }
+  if (intent === "search-heading-amount") {
+    const fresh = place.newHeading.replace(/[|#\n]/g, " ").replace(/\s+/g, " ").trim() || place.heading.trim();
+    if (!fresh) throw new WorkflowError("Pick a heading first.");
+    const groups = parseKeywordHeadings(sitePortal.keywords || "").map((group) => ({ ...group, keywords: [...group.keywords] }));
+    const group = groups.find((item) => item.heading.toLowerCase() === fresh.toLowerCase());
+    if (!group) throw new WorkflowError(`Heading “${fresh}” was not found.`);
+    group.minCrore = Math.max(0, place.minCrore);
+    if (place.type === "Ash" || place.type === "Coal") group.type = place.type;
+    await db.portal.update({ where: { id: sitePortal.id }, data: { keywords: formatKeywordHeadings(groups) } });
+    const amount = group.minCrore ? `above ₹${group.minCrore} Cr` : "any value";
+    return { ok: `Heading “${group.heading}” amount set to ${amount}.` };
+  }
   if (intent === "search-keyword" || intent === "search-unkeyword") {
     const adding = intent === "search-keyword";
     if (adding && /[,;]/.test(word)) throw new WorkflowError("Use a keyword without commas or semicolons.");
@@ -798,6 +842,8 @@ async function searchWords(
       if (!group) {
         const type = place.type === "Ash" || place.type === "Coal" ? place.type : headingType(heading);
         groups.push((group = { heading, type, minCrore: place.heading === "__new" ? Math.max(0, place.minCrore) : 0, keywords: [] }));
+      } else if (place.heading === "__new" && place.minCrore > 0) {
+        group.minCrore = Math.max(0, place.minCrore);
       }
       heading = group.heading;
       group.keywords.push(word);
@@ -864,7 +910,14 @@ export async function siteWatchAction(actor: User, formData: FormData): Promise<
       });
       return { ok: "Tender sites watch settings saved." };
     }
-    if (intent === "search-keyword" || intent === "search-unkeyword" || intent === "search-exclude" || intent === "search-unexclude") {
+    if (
+      intent === "search-keyword" ||
+      intent === "search-unkeyword" ||
+      intent === "search-exclude" ||
+      intent === "search-unexclude" ||
+      intent === "search-heading" ||
+      intent === "search-heading-amount"
+    ) {
       return await searchWords(intent, String(formData.get("word") || ""), portal, {
         heading: String(formData.get("heading") || ""),
         newHeading: String(formData.get("newHeading") || ""),

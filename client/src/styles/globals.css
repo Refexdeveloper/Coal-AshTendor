@@ -3456,6 +3456,12 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .search-words { padding: 10px 12px; gap: 8px; }
 .search-words .sw-add-keyword { flex: 3 1 520px; }
 .search-words .sw-add-exclude { flex: 1 1 260px; }
+.search-words .sw-add-heading-toggle { white-space: nowrap; }
+.search-words .sw-add-heading { flex: 1 1 100%; flex-wrap: wrap; align-items: center; padding: 8px 0 2px; border-top: 1px dashed var(--line, rgba(0, 0, 0, 0.1)); }
+.search-words .sw-add-heading input[name="newHeading"] { flex: 1 1 200px; }
+.search-words .sw-add-heading input[name="word"] { flex: 1 1 180px; }
+.search-words .sw-heading-amount { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 0 12px 10px; }
+.search-words .sw-heading-amount label { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
 .search-words .sw-manage { white-space: nowrap; }
 .search-words .sw-run { margin-left: 0; }
 .search-words .sw-panel { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--line, rgba(0, 0, 0, 0.1)); }

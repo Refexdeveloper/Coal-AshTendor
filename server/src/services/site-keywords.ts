@@ -82,10 +82,9 @@ const order = (heading: string) => {
   return at < 0 ? SITE_KEYWORD_HEADINGS.length : at;
 };
 
-/** The keyword list as it is saved: each heading line, then its keywords. */
+/** The keyword list as it is saved: each heading line (with min ₹ Cr), then its keywords. Empty headings are kept so a new heading with only an amount can be saved. */
 export const formatKeywordHeadings = (groups: KeywordHeading[]) =>
   groups
-    .filter((group) => group.keywords.length)
     .map((group) => [`# ${group.heading.replace(/[|\n#]/g, " ").trim()} | ${group.minCrore} | ${group.type}`, ...group.keywords].join("\n"))
     .join("\n");
 

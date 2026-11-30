@@ -903,6 +903,7 @@ function SearchWords({
   run: (formData: FormData) => Promise<void>;
 }) {
   const [heading, setHeading] = useState(groups[0]?.heading ?? OTHER_HEADING);
+  const [addHeading, setAddHeading] = useState(false);
   const [openAll, setOpenAll] = useState<boolean | null>(null);
   // The heading list and exclude chips open on demand, so the tender table stays right under the add / exclude row.
   const [manage, setManage] = useState(false);
@@ -920,24 +921,44 @@ function SearchWords({
     ) : null;
   const amount = (minCrore?: number) => (minCrore ? `above ₹${minCrore} Cr` : "any value");
   // "Expand all" / "Collapse all" re-mounts every heading with that state; otherwise each opens on its own.
-  const block = (key: string, title: string, sub: string, words: string[]) => (
-    <details key={`${key}-${openAll}`} className="sw-group" open={openAll ?? false}>
+  const block = (group: KeywordGroup) => (
+    <details key={`${group.heading}-${openAll}`} className="sw-group" open={openAll ?? false}>
       <summary>
-        <b>{title}</b>
+        <b>{group.heading}</b>
         <span className="sw-group-meta">
-          {sub} · {words.length} keyword{words.length === 1 ? "" : "s"}
+          {amount(group.minCrore)} · {group.keywords.length} keyword{group.keywords.length === 1 ? "" : "s"}
         </span>
       </summary>
+      {canEdit ? (
+        <form action={run} className="sw-heading-amount">
+          <input type="hidden" name="intent" value="search-heading-amount" />
+          <input type="hidden" name="heading" value={group.heading} />
+          <label>
+            Min ₹ Cr
+            <input name="minCrore" type="number" min={0} step="0.5" defaultValue={group.minCrore || ""} placeholder="0" aria-label={`Minimum crore for ${group.heading}`} className="sw-crore" />
+          </label>
+          <select name="type" aria-label={`Type for ${group.heading}`} defaultValue={group.type === "Ash" ? "Ash" : "Coal"} className="sw-type">
+            {KEYWORD_TYPES.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="btn ghost">
+            Save amount
+          </button>
+        </form>
+      ) : null}
       <div className="gem-chips">
-        {words.length ? (
-          words.map((word) => (
+        {group.keywords.length ? (
+          group.keywords.map((word) => (
             <span key={word} className="gem-chip">
               {word}
               {remove("search-unkeyword", word, "Stop searching")}
             </span>
           ))
         ) : (
-          <small className="muted">No keywords yet.</small>
+          <small className="muted">No keywords yet — add keywords under this heading.</small>
         )}
       </div>
     </details>
@@ -983,6 +1004,11 @@ function SearchWords({
           </form>
         ) : null}
         {canEdit ? (
+          <button type="button" className="btn ghost sw-add-heading-toggle" aria-expanded={addHeading} onClick={() => setAddHeading((value) => !value)}>
+            {addHeading ? "Cancel heading" : "＋ Add heading"}
+          </button>
+        ) : null}
+        {canEdit ? (
           <form action={run} className="sw-add sw-add-exclude">
             <input type="hidden" name="intent" value="search-exclude" />
             <input name="word" placeholder="Exclude word, e.g. spares" aria-label="New exclude word" required maxLength={120} />
@@ -1001,6 +1027,25 @@ function SearchWords({
           </button>
         </form>
       </div>
+
+      {canEdit && addHeading ? (
+        <form action={run} className="sw-add sw-add-heading" onSubmit={() => setAddHeading(false)}>
+          <input type="hidden" name="intent" value="search-heading" />
+          <input name="newHeading" placeholder="Heading name, e.g. Coal Crushing" aria-label="New heading name" required maxLength={80} />
+          <input name="minCrore" type="number" min={0} step="0.5" placeholder="Min ₹ Cr" aria-label="Minimum tender value in crore" className="sw-crore" />
+          <select name="type" aria-label="Coal or Ash heading" defaultValue="Coal" className="sw-type">
+            {KEYWORD_TYPES.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+          <input name="word" placeholder="First keyword (optional)" aria-label="Optional first keyword under the heading" maxLength={120} />
+          <button type="submit" className="btn">
+            Add heading
+          </button>
+        </form>
+      ) : null}
 
       {manage ? (
       <div className="sw-panel">
@@ -1025,7 +1070,7 @@ function SearchWords({
                 · {list.length} heading{list.length === 1 ? "" : "s"} · {words} keywords
               </small>
             </h5>
-            <div className="sw-groups">{list.map((group) => block(group.heading, group.heading, amount(group.minCrore), group.keywords))}</div>
+            <div className="sw-groups">{list.map((group) => block(group))}</div>
           </div>
         );
       })}
