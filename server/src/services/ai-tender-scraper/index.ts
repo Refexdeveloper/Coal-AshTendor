@@ -81,6 +81,8 @@ export type AiScrapeSummary = {
 export type AiScrapeOptions = {
   /** Limit MANUAL page reads to one WatchSite id (single-site re-run). */
   onlySiteId?: string;
+  /** Re-read MANUAL pages even when the HTML digest is unchanged (Search all sites). */
+  recheck?: boolean;
   /** Called after each MANUAL site is attempted (for Search-all progress). */
   onSite?: (info: { host: string; name: string; done: number; total: number }) => void;
 };
@@ -122,7 +124,11 @@ async function knownKeys() {
   const results = (await db.siteTender.findMany({
     select: { tenderKey: true, portalTenderId: true, refNo: true, title: true, organisation: true, status: true },
   })) as { tenderKey: string; portalTenderId: string; refNo: string; title: string; organisation: string; status: string }[];
-  const checked = (await db.aiCheckedTender.findMany({ select: { tenderKey: true, reason: true } })) as { tenderKey: string; reason: string }[];
+  const checked = (await db.aiCheckedTender.findMany({ select: { tenderKey: true, reason: true, relevant: true } })) as {
+    tenderKey: string;
+    reason: string;
+    relevant: boolean;
+  }[];
   const handled = new Set<string>();
   for (const row of results) {
     if (row.status !== "IMPORTED" && row.status !== "IGNORED") continue;
@@ -133,7 +139,10 @@ async function knownKeys() {
   }
   return {
     results: new Set(results.map((row) => row.tenderKey)),
+    /** Title keys → reason; page keys (`page:host`) → HTML digest in `reason`. */
     checked: new Map(checked.map((row) => [row.tenderKey, row.reason])),
+    /** Whether the last AI read of this key found anything (false ⇒ allow re-read after code upgrades). */
+    relevant: new Map(checked.map((row) => [row.tenderKey, row.relevant])),
     handled,
   };
 }
@@ -236,36 +245,54 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
   let manualDone = 0;
   await inBatches(manual, 1, async ([site]) => {
     summary.pagesTried += 1;
+    let siteStatus: "SUCCESS" | "PARTIAL" | "FAILED" = "SUCCESS";
+    let siteError = "";
+    let siteMatched = 0;
     try {
       let text: string;
       try {
         text = await pageText(site.url);
       } catch (error) {
         summary.errors += 1;
-        console.error(`[ai-tender-scraper] ${site.host} fetch failed`, error instanceof Error ? error.message : error);
+        siteStatus = "FAILED";
+        siteError = error instanceof Error ? error.message : String(error);
+        console.error(`[ai-tender-scraper] ${site.host} fetch failed`, siteError);
         return;
       }
-      if (text.length < 80) return; // almost empty; JS-only pages stay for a later pass
+      if (text.length < 80) {
+        siteStatus = "PARTIAL";
+        siteError = "Page text too short for AI read (often a script-only list).";
+        return;
+      }
       const pageKey = `page:${site.host}`;
       const digest = sha(text);
-      if (known.checked.get(pageKey) === digest) return; // unchanged since the AI last read it
+      const prevDigest = known.checked.get(pageKey);
+      const prevRelevant = known.relevant.get(pageKey);
+      // Skip only when the page is unchanged AND the last AI read already found hits — empty past reads are re-tried
+      // (so live picks up fixes like keeping tenders with no closing date). Search-all can force recheck.
+      if (!options?.recheck && prevDigest === digest && prevRelevant === true) return;
       let found: PageTender[];
       try {
         found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
       } catch (error) {
         summary.errors += 1;
-        console.error(`[ai-tender-scraper] ${site.host} page failed`, error);
+        siteStatus = "FAILED";
+        siteError = error instanceof Error ? error.message : String(error);
+        console.error(`[ai-tender-scraper] ${site.host} page failed`, siteError);
         return;
       }
       summary.pagesRead += 1;
       await remember(pageKey, found.length > 0, "", digest);
+      known.checked.set(pageKey, digest);
+      known.relevant.set(pageKey, found.length > 0);
       for (const tender of found) {
         const key = `${site.host}:ai-${sha(`${tender.refNo}|${tender.title}`.toLowerCase())}`;
         if (known.results.has(key)) continue;
         const organisation = site.name.split(" / ").find((part) => !/^[\w-]+(\.[\w-]+)+$/.test(part.trim()))?.trim() ?? site.host;
         if (alreadyHandled(known.handled, { refNo: tender.refNo, title: tender.title, organisation })) continue;
         const closingAt = dateOf(tender.closing, true);
-        if (!closingAt || closingAt.getTime() < Date.now()) continue; // live tenders only
+        // Keep tenders with no closing date (Value/date not given); only drop when the date is known and past.
+        if (closingAt && closingAt.getTime() < Date.now()) continue;
         let link = "";
         try {
           link = tender.link ? new URL(tender.link, site.url).toString() : "";
@@ -305,6 +332,7 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
         if (tender.refNo) known.handled.add(`ref:${normId(tender.refNo)}`);
         known.handled.add(`title:${normText(tender.title)}|${normText(organisation)}`);
         if (below) continue;
+        siteMatched += 1;
         summary.pagesAdded += 1;
         fresh.push({
           source: site.name,
@@ -316,6 +344,18 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
         });
       }
     } finally {
+      await db.watchSite
+        .update({
+          where: { id: site.id },
+          data: {
+            lastStatus: siteStatus,
+            lastScanAt: new Date(),
+            lastError: siteError.slice(0, 2000),
+            matched: siteMatched,
+            checked: siteMatched,
+          },
+        })
+        .catch(() => undefined);
       manualDone += 1;
       options?.onSite?.({ host: site.host, name: site.name, done: manualDone, total: manual.length });
     }

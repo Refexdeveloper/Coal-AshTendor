@@ -583,6 +583,8 @@ async function scan(onlySiteId?: string) {
     let aiDone = 0;
     const ai = await runAiTenderScraper(unmatched, {
       onlySiteId,
+      // Re-read MANUAL pages on Search all sites so live picks up AI hits (and code fixes) instead of AI +0.
+      recheck: !onlySiteId,
       onSite: ({ name }) => {
         if (!progress) return;
         aiDone += 1;

@@ -3268,7 +3268,7 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .ur-tasks small { font-size: 0.74rem; }
 @media (max-width: 760px) { .ur-card.is-open { grid-column: auto; } .ur-grid { grid-template-columns: 1fr; } .ur-tools { width: 100%; } }
 @media (min-width: 1200px) { .sk-grid:not(.ur-cards), .sk-grid:not(.ur-cards):has(> :nth-child(8)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (min-width: 1200px) { .sk-grid.sk-results, .sk-grid.sk-results:has(> :nth-child(8)) { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .sk-grid.sk-results, .sk-grid.sk-results:has(> :nth-child(8)) { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 @media (min-width: 1200px) { .sk-grid:not(.ur-cards):not(.sk-results) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .sk-results .sk-split { width: 100%; margin-top: 6px; }
 .search-mix { margin-top: 16px; display: grid; gap: 10px; }

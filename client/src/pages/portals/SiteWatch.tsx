@@ -644,13 +644,15 @@ function portalLink(site: WatchSite | undefined, tender: SiteTender) {
  * The master-sheet websites section is shown first on the Portals page: it is rendered into the page's
  * #websites-top slot (same component, so its filters still drive the lists below), or in place when there is no slot.
  */
-const RESULT_VIEWS: ["found" | "approved" | "rejected" | "today", string][] = [
+const RESULT_VIEWS: ["total" | "found" | "approved" | "rejected" | "today", string][] = [
+  ["total", "Total"],
   ["found", "To review"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
   ["today", "New today"],
 ];
 const RESULT_TITLE: Record<string, string> = {
+  total: "Total tenders in search",
   found: "To review",
   approved: "Approved",
   conversion: "Approved",
@@ -661,8 +663,9 @@ const RESULT_TITLE: Record<string, string> = {
 };
 
 function matchesResult(view: string, status: string, seen: Date | string, todayKey: string, zoneDay: (value: Date | string) => string) {
-  // Each tab/card shows one status only, so Import / Ignore never stay on To review or New today.
+  // Total = every search hit still kept (not auto-filtered out). To review / New today = NEW only.
   if (view === "excluded") return status === "EXCLUDED";
+  if (view === "total") return status !== "EXCLUDED";
   if (view === "approved" || view === "conversion") return status === "IMPORTED";
   if (view === "rejected" || view === "ignored") return status === "IGNORED";
   if (view === "today") return status === "NEW" && zoneDay(seen) === todayKey;
@@ -1079,7 +1082,7 @@ function SearchMix({
   /** The search-keyword row, shown between the list title and its filters. */
   words?: ReactNode;
   view: string;
-  onView: (view: "found" | "approved" | "rejected" | "today") => void;
+  onView: (view: "total" | "found" | "approved" | "rejected" | "today") => void;
   tenders: SiteTender[];
   bids: GemBid[];
   gemTenders: { id: string; recordId: string }[];
@@ -1630,9 +1633,9 @@ export function SiteWatch({
   const [editing, setEditing] = useState(false);
   // ?results=found|approved|rejected|conversion|today (from the Pipeline's search-result cards) opens that list.
   const [params] = useSearchParams();
-  const RESULT_KEYS = ["found", "approved", "conversion", "rejected", "ignored", "excluded", "today"] as const;
+  const RESULT_KEYS = ["total", "found", "approved", "conversion", "rejected", "ignored", "excluded", "today"] as const;
   const askedView = RESULT_KEYS.find((key) => key === params.get("results")) ?? "";
-  const [resultView, setResultView] = useState<"" | (typeof RESULT_KEYS)[number]>(askedView || "found");
+  const [resultView, setResultView] = useState<"" | (typeof RESULT_KEYS)[number]>(askedView || "total");
   const [, tick] = useState(0);
 
   useEffect(() => {
@@ -1961,7 +1964,7 @@ export function SiteWatch({
   // Search results across the website search and the GeM search: found, approved (imported), rejected, conversion, new today.
   const siteBy = stats?.byStatus ?? {};
   const gemBy = (gem?.bids ?? []).reduce<Record<string, number>>((acc, bid) => ({ ...acc, [bid.status]: (acc[bid.status] ?? 0) + 1 }), {});
-  // Card counts match the table tabs: To review = NEW, Approved = IMPORTED, Rejected = IGNORED.
+  // Cards: Total (all kept search hits), To review = NEW, Approved = IMPORTED, Rejected = IGNORED.
   const reviewSite = siteBy.NEW ?? 0;
   const reviewGem = gemBy.NEW ?? 0;
   const reviewTotal = reviewSite + reviewGem;
@@ -1971,6 +1974,9 @@ export function SiteWatch({
   const reviewedGem = gemBy.IGNORED ?? 0;
   const reviewedOut = reviewedSite + reviewedGem;
   const excludedOut = (siteBy.EXCLUDED ?? 0) + (gemBy.EXCLUDED ?? 0);
+  const siteFound = (stats?.total ?? tenders.length) - (siteBy.EXCLUDED ?? 0);
+  const gemFound = (gem?.bids.length ?? 0) - (gemBy.EXCLUDED ?? 0);
+  const foundTotal = siteFound + gemFound;
   const foundPool = reviewTotal + approvedSite + approvedGem + reviewedOut;
   const conversion = foundPool ? ((approvedSite + approvedGem) / foundPool) * 100 : 0;
   const zoneDay = (value: Date | string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
@@ -1978,7 +1984,7 @@ export function SiteWatch({
   const gemToday = (gem?.bids ?? []).filter((bid) => bid.status === "NEW" && zoneDay(bid.firstSeenAt) === todayKey).length;
   const siteToday = tenders.filter((item) => item.status === "NEW" && zoneDay(item.firstSeenAt) === todayKey).length;
   // Total tenders in search is open on arrival. A second click on the open card hides its table.
-  const showResults = (view: "found" | "approved" | "conversion" | "rejected" | "ignored" | "excluded" | "today") => {
+  const showResults = (view: "total" | "found" | "approved" | "conversion" | "rejected" | "ignored" | "excluded" | "today") => {
     if (view === resultView) {
       setResultView("");
       return;
@@ -1992,26 +1998,50 @@ export function SiteWatch({
       });
     }, 50);
   };
-  // To-review chips: Coal / Ash counts among items still waiting (NEW only).
-  const typeCounts = (() => {
+  const typeCountsFor = (onlyNew: boolean) => {
     const counts = new Map<string, number>(KEYWORD_TYPES.map((name) => [name, 0]));
     const add = (keyword: string, sent?: string) => {
       const name = sent === "Ash" || sent === "Coal" ? sent : typeOfKeyword(keywordGroups, keyword);
       counts.set(name, (counts.get(name) ?? 0) + 1);
     };
-    for (const item of tenders) if (item.status === "NEW") add(item.keyword, item.sentLine);
-    for (const bid of gem?.bids ?? []) if (bid.status === "NEW") add(bid.keyword, bid.sentLine);
+    for (const item of tenders) {
+      if (item.status === "EXCLUDED") continue;
+      if (onlyNew && item.status !== "NEW") continue;
+      add(item.keyword, item.sentLine);
+    }
+    for (const bid of gem?.bids ?? []) {
+      if (bid.status === "EXCLUDED") continue;
+      if (onlyNew && bid.status !== "NEW") continue;
+      add(bid.keyword, bid.sentLine);
+    }
     return [...counts].filter(([name, count]) => KEYWORD_TYPES.includes(name) || count);
-  })();
-  /** Opens the To review list on Coal or Ash (a second click on the same type while it is open closes the filter). */
-  const openType = (name: string) => {
-    setMixType((current) => (current === name && resultView === "found" ? "" : name));
-    if (resultView !== "found") showResults("found");
+  };
+  const totalTypeCounts = typeCountsFor(false);
+  const reviewTypeCounts = typeCountsFor(true);
+  /** Opens Total or To review on Coal / Ash (second click on the same type closes the filter). */
+  const openType = (name: string, view: "total" | "found" = "total") => {
+    setMixType((current) => (current === name && resultView === view ? "" : name));
+    if (resultView !== view) showResults(view);
   };
   const resultCards: { key: string; icon: string; tone: string; value: string | number; label: string; sub: string; go: string; title: string; open: () => void; chips: { label: string; open: () => void }[]; bar?: number }[] = [
     {
-      key: "found",
+      key: "total",
       icon: "🔎",
+      tone: "blue",
+      value: fmt(foundTotal),
+      label: "Total tenders in search",
+      sub: `${fmt(siteFound)} from websites · ${fmt(gemFound)} from GeM`,
+      go: "View tenders →",
+      title: "Every tender the searches found and kept",
+      open: () => showResults("total"),
+      chips: [
+        ...totalTypeCounts.map(([name, count]) => ({ label: `${name === "Coal" ? "⚫" : name === "Ash" ? "🔘" : "▫️"} ${name} ${fmt(count)}`, open: () => openType(name, "total") })),
+        ...(excludedOut ? [{ label: `🚫 ${excludedOut} filtered out`, open: () => showResults("excluded") }] : []),
+      ],
+    },
+    {
+      key: "found",
+      icon: "📋",
       tone: "blue",
       value: fmt(reviewTotal),
       label: "To review",
@@ -2019,10 +2049,7 @@ export function SiteWatch({
       go: "View to review →",
       title: "Tenders still waiting for Import or Ignore",
       open: () => showResults("found"),
-      chips: [
-        ...typeCounts.map(([name, count]) => ({ label: `${name === "Coal" ? "⚫" : name === "Ash" ? "🔘" : "▫️"} ${name} ${fmt(count)}`, open: () => openType(name) })),
-        ...(excludedOut ? [{ label: `🚫 ${excludedOut} filtered out`, open: () => showResults("excluded") }] : []),
-      ],
+      chips: reviewTypeCounts.map(([name, count]) => ({ label: `${name === "Coal" ? "⚫" : name === "Ash" ? "🔘" : "▫️"} ${name} ${fmt(count)}`, open: () => openType(name, "found") })),
     },
     {
       key: "approved",
