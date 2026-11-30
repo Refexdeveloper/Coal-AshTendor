@@ -227,7 +227,7 @@ function downloadExcel(fileName: string, sheets: { name: string; rows: (string |
 type TenderDetails = {
   fetchedAt: string;
   fields: [string, string][];
-  documents: { section: string; items: { name: string; description: string; sizeKb: string; type: string }[] }[];
+  documents: { section: string; items: { name: string; description: string; sizeKb: string; type: string; href?: string }[] }[];
   corrigenda: { title: string; type: string; date: string }[];
   note: string;
   portalUrl: string;
@@ -539,7 +539,15 @@ function TenderDetailPanel({ item, site }: { item: SiteTender; site: WatchSite |
                         <li key={doc.name}>
                           <span className={`site-doc-ext ${fileTone(doc.name)}`}>{doc.name.split(".").pop()?.toUpperCase()}</span>
                           <span>
-                            <b>{doc.name}</b>
+                            <b>
+                              {doc.href ? (
+                                <a href={doc.href} target="_blank" rel="noopener noreferrer">
+                                  {doc.name}
+                                </a>
+                              ) : (
+                                doc.name
+                              )}
+                            </b>
                             <small className="muted">
                               {(doc.type && doc.type !== doc.description ? [doc.type, doc.description] : [doc.description]).filter(Boolean).join(" · ")}
                               {doc.sizeKb ? ` · ${doc.sizeKb} KB` : ""}

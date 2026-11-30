@@ -80,6 +80,17 @@ const ADDED_COLUMNS: Record<string, [string, string][]> = {
 
 /** Tables added after the first release, created when missing. */
 const ADDED_TABLES: string[] = [
+  // AI tender scraper: every website tender (or company page) the AI has already read, so it is never sent again.
+  `CREATE TABLE IF NOT EXISTS \`AiCheckedTender\` (
+  \`id\` VARCHAR(191) NOT NULL,
+  \`tenderKey\` VARCHAR(255) NOT NULL,
+  \`relevant\` BOOLEAN NOT NULL DEFAULT false,
+  \`line\` VARCHAR(16) NOT NULL DEFAULT '',
+  \`reason\` VARCHAR(500) NOT NULL DEFAULT '',
+  \`checkedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (\`id\`),
+  UNIQUE KEY \`AiCheckedTender_tenderKey_key\` (\`tenderKey\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
   `CREATE TABLE IF NOT EXISTS \`ApiToken\` (
   \`id\` VARCHAR(191) NOT NULL,
   \`name\` VARCHAR(191) NOT NULL DEFAULT '',

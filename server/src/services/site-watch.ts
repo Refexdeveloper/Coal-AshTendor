@@ -6,6 +6,7 @@ import { GEM_EXCLUDES } from "./gem-keywords";
 import { isYellowKeyword, minimumRupees, parseKeywordHeadings, SHEET_KEYWORD_TEXT, SITE_KEYWORD_SHEET } from "./site-keywords";
 import { mailNewSearchTenders, type FreshTender } from "./notify";
 import { SITE_SEEDS } from "./site-list";
+import { startAiTenderScraper, type UnmatchedRow } from "./ai-tender-scraper";
 
 /**
  * Tender sites watch. Reads the open tenders on the websites from the "Master Classification - Direct Website Links"
@@ -399,6 +400,8 @@ async function scan(onlySiteId?: string) {
   await db.portal.update({ where: { id: portal.id }, data: { lastStatus: "RUNNING", lastError: "" } });
   const summary = { sites: sites.length, organisations: 0, checked: 0, matched: 0, newMatches: 0, excluded: 0, errors: [] as string[] };
   const fresh: FreshTender[] = [];
+  // Open titles no keyword matched: the AI tender scraper reads them after the pass (see ai-tender-scraper/).
+  const unmatched: UnmatchedRow[] = [];
   progress = { startedAt: new Date(), sites: sites.length, done: 0, active: [], organisations: 0, checked: 0, matched: 0 };
 
   const keep = async (site: Site, found: FoundTender, get?: (path: string) => Promise<string>) => {
@@ -406,7 +409,25 @@ async function scan(onlySiteId?: string) {
     progress!.checked = summary.checked;
     const hits = keywords.filter((word) => siteMatches(found.title, word));
     const keyword = hits[0];
-    if (!keyword) return false;
+    if (!keyword) {
+      const closesAt = nicTime(found.closing).date;
+      if ((!closesAt || closesAt.getTime() >= Date.now()) && !siteExcludedBy(found.title, excludes)) {
+        unmatched.push({
+          siteId: site.id,
+          siteName: site.name,
+          key: found.key,
+          tenderId: found.tenderId,
+          refNo: found.refNo,
+          title: found.title,
+          organisation: found.organisation,
+          link: found.link,
+          publishedAt: nicTime(found.published).date,
+          closingAt: closesAt,
+          openingAt: nicTime(found.opening).date,
+        });
+      }
+      return false;
+    }
     // Live tenders only: one whose closing date has passed is not kept.
     const closes = nicTime(found.closing).date;
     if (closes && closes.getTime() < Date.now()) return false;
@@ -537,6 +558,7 @@ async function scan(onlySiteId?: string) {
     await db.crawlerRun.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), discovered: summary.newMatches, errorSummary } });
     await db.portal.update({ where: { id: portal.id }, data: { lastStatus: status, lastScanAt: new Date(), lastError: summary.errors.join("\n").slice(0, 2000) } });
     await mailNewSearchTenders(fresh);
+    startAiTenderScraper(unmatched);
     return summary;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -714,7 +736,7 @@ export async function importSiteTender(actor: Actor, id: string, uploads: Upload
   }
 }
 
-export type SiteTenderDocument = { name: string; description: string; sizeKb: string; type: string };
+export type SiteTenderDocument = { name: string; description: string; sizeKb: string; type: string; /** Direct file link (non-NIC sites). */ href?: string };
 export type SiteTenderDetails = {
   fetchedAt: string;
   /** Every "label: value" pair from the portal's tender page, in page order. */
@@ -792,7 +814,14 @@ export async function siteTenderDetails(id: string, refresh = false): Promise<Si
   const portalUrl = site.method === "NIC" ? `${site.url}?page=FrontEndTendersByOrganisation&service=page` : String(found.link || site.url);
   const empty = { fetchedAt: new Date().toISOString(), fields: [], documents: [], corrigenda: [], portalUrl };
   if (site.method !== "NIC") {
-    return { ...empty, note: "This website shows its tenders as a plain list, so there is no detail page to read. Open the tender on the website for its documents." };
+    const { pageTenderDetails } = await import("./ai-tender-scraper/details");
+    const page = await pageTenderDetails(
+      { title: String(found.title || ""), refNo: String(found.refNo || ""), link: String(found.link || ""), closingAt: found.closingAt, publishedAt: found.publishedAt },
+      { url: String(site.url) },
+    );
+    const details: SiteTenderDetails = { ...empty, ...page };
+    await db.siteTender.update({ where: { id }, data: { details: JSON.stringify(details), detailsAt: new Date() } });
+    return details;
   }
   const get = session(String(site.url));
   const orgName = String(found.organisation || "").split(" › ")[0].trim().toLowerCase();

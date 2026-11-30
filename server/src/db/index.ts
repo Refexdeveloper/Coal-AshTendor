@@ -82,6 +82,7 @@ const MODELS: Record<string, string> = {
   userActivity: "UserActivity",
   whatsAppLog: "WhatsAppLog",
   apiToken: "ApiToken",
+  aiCheckedTender: "AiCheckedTender",
 };
 
 const RELATIONS: Record<string, Record<string, Relation>> = {
@@ -198,6 +199,7 @@ export interface Db {
   userActivity: Model;
   whatsAppLog: Model;
   apiToken: Model;
+  aiCheckedTender: Model;
   $transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>;
   $transaction<T>(work: Lazy<T>[]): Promise<T[]>;
   $queryRaw(strings: TemplateStringsArray, ...values: unknown[]): Lazy<unknown>;
