@@ -76,6 +76,22 @@ const KEYWORD_TYPES = ["Coal", "Ash"];
 /** The type of the heading a matched keyword is under (the first one, when it is under two); "Other" when none. */
 const typeOfKeyword = (groups: KeywordGroup[], keyword: string) => groups.find((group) => group.keywords.some((word) => word.toLowerCase() === keyword.trim().toLowerCase()))?.type || "Other";
 
+/** True for AI scraper rows (`AI: …`) that are not a sheet keyword. */
+const isAiKeyword = (keyword: string) => /^ai:\s*/i.test(keyword.trim());
+
+/** Sheet keywords from a heading that appear in the tender title (for AI rows without an exact keyword). */
+const titleKeywordHits = (group: KeywordGroup, title: string) => {
+  const text = title.toLowerCase();
+  return group.keywords.filter((word) => text.includes(word.toLowerCase()));
+};
+
+/** Row belongs under this heading: exact keyword match, or AI row whose title hits a heading keyword. */
+const underHeading = (group: KeywordGroup | undefined, keyword: string, title: string) => {
+  if (!group) return false;
+  if (group.keywords.some((word) => lower(word) === lower(keyword))) return true;
+  return isAiKeyword(keyword) && titleKeywordHits(group, title).length > 0;
+};
+
 /** "₹12.5 Cr" for a tender value in rupees, or a note when the portal gives none. */
 const valueText = (value: SiteTender["tenderValue"]) =>
   value == null || value === "" || !Number(value) ? "Value not given" : `₹${(Number(value) / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr`;
@@ -629,13 +645,13 @@ function portalLink(site: WatchSite | undefined, tender: SiteTender) {
  * #websites-top slot (same component, so its filters still drive the lists below), or in place when there is no slot.
  */
 const RESULT_VIEWS: ["found" | "approved" | "rejected" | "today", string][] = [
-  ["found", "All found"],
+  ["found", "To review"],
   ["approved", "Approved"],
   ["rejected", "Rejected"],
   ["today", "New today"],
 ];
 const RESULT_TITLE: Record<string, string> = {
-  found: "Total tenders in search",
+  found: "To review",
   approved: "Approved",
   conversion: "Approved",
   rejected: "Rejected",
@@ -645,16 +661,13 @@ const RESULT_TITLE: Record<string, string> = {
 };
 
 function matchesResult(view: string, status: string, seen: Date | string, todayKey: string, zoneDay: (value: Date | string) => string) {
-  // Excluded rows were filtered out by the search itself (an exclude word, or a value below the heading's amount):
-  // nobody rejected them, so they are only in their own "filtered out" list, not in found, today or rejected.
+  // Each tab/card shows one status only, so Import / Ignore never stay on To review or New today.
   if (view === "excluded") return status === "EXCLUDED";
-  if (status === "EXCLUDED") return false;
-  if (view === "today") return zoneDay(seen) === todayKey;
   if (view === "approved" || view === "conversion") return status === "IMPORTED";
-  if (view === "rejected") return status === "IGNORED";
-  if (view === "ignored") return status === "IGNORED";
-  // All found is the review list. Rejected rows stay on the Rejected tab.
-  return status !== "IGNORED" && status !== "EXCLUDED";
+  if (view === "rejected" || view === "ignored") return status === "IGNORED";
+  if (view === "today") return status === "NEW" && zoneDay(seen) === todayKey;
+  // "found" / To review — only items still waiting for a decision.
+  return status === "NEW";
 }
 
 /** Clicking a row opens it, except clicks on its links, buttons and forms. */
@@ -710,12 +723,14 @@ const fromOrganisation = (text: string, name: string) =>
 
 /**
  * Heading, keyword and organisation filters from the sourcing sheet. Picking a heading narrows the keyword list to
- * that heading's keywords; the count beside each keyword is how many tenders in the list matched it.
+ * that heading's keywords; the count beside each keyword is how many tenders in the list matched it (including AI
+ * rows whose title contains the keyword).
  */
 function SheetFilters({
   groups,
   organisations,
   found,
+  titles,
   rowTypes,
   type,
   setType,
@@ -726,11 +741,17 @@ function SheetFilters({
   setKeyword,
   setOrganisation,
   labelled = false,
+  showType = true,
+  showHeading = true,
+  showKeyword = true,
+  showOrganisation = true,
 }: {
   groups: KeywordGroup[];
   organisations: string[];
   /** The matched keyword of every row in the list (before these filters). */
   found: string[];
+  /** Tender titles parallel to `found` (so AI rows can count under a heading keyword). */
+  titles?: string[];
   /** Ash or Coal for each row in `found`, when someone sent that row. Same length as `found`. */
   rowTypes?: string[];
   /** Coal / Ash (the sheet's tabs); "" for both. */
@@ -743,22 +764,49 @@ function SheetFilters({
   setKeyword: (value: string) => void;
   setOrganisation: (value: string) => void;
   labelled?: boolean;
+  showType?: boolean;
+  showHeading?: boolean;
+  showKeyword?: boolean;
+  showOrganisation?: boolean;
 }) {
   const counts = new Map<string, number>();
-  for (const word of found) if (word) counts.set(lower(word), (counts.get(lower(word)) ?? 0) + 1);
+  const bump = (word: string) => counts.set(lower(word), (counts.get(lower(word)) ?? 0) + 1);
+  found.forEach((word, index) => {
+    if (!word) return;
+    if (!isAiKeyword(word)) {
+      bump(word);
+      return;
+    }
+    const title = titles?.[index] || "";
+    const hits = groups.flatMap((group) => titleKeywordHits(group, title));
+    if (hits.length) hits.forEach(bump);
+    else bump(word);
+  });
   const inHeading = headingWords(groups, heading);
-  const headingCount = (group: KeywordGroup) => group.keywords.reduce((sum, word) => sum + (counts.get(lower(word)) ?? 0), 0);
-  const typeAt = (word: string, index: number) => rowTypes?.[index] || typeOfKeyword(groups, word);
+  const headingCount = (group: KeywordGroup) =>
+    found.reduce((sum, word, index) => sum + (underHeading(group, word, titles?.[index] || "") ? 1 : 0), 0);
+  const typeAt = (word: string, index: number) => {
+    if (rowTypes?.[index] === "Ash" || rowTypes?.[index] === "Coal") return rowTypes[index];
+    if (isAiKeyword(word)) {
+      const title = titles?.[index] || "";
+      const hit = groups.find((group) => titleKeywordHits(group, title).length > 0);
+      if (hit) return hit.type || "Other";
+    }
+    return typeOfKeyword(groups, word);
+  };
   const typeCount = (name: string) => found.filter((word, index) => typeAt(word, index) === name).length;
   const types = [...KEYWORD_TYPES, ...(found.some((word, index) => typeAt(word, index) === "Other") ? ["Other"] : [])];
   const shownGroups = type ? groups.filter((group) => (group.type || "Other") === type) : groups;
+  const headingGroup = groups.find((item) => item.heading === heading);
   const options = inHeading
-    ? (groups.find((item) => item.heading === heading)?.keywords ?? [])
-    : [...new Map(found.filter((word, index) => word && (!type || typeAt(word, index) === type)).map((word) => [lower(word), word])).values()].sort((a, b) => a.localeCompare(b));
+    ? (headingGroup?.keywords ?? [])
+    : [...new Map(found.filter((word, index) => word && (!type || typeAt(word, index) === type)).map((word) => [lower(word), word])).values()].sort((a, b) =>
+        a.localeCompare(b),
+      );
   const wrap = (label: string, control: ReactNode) => (labelled ? <label>{label}{control}</label> : control);
   return (
     <>
-      {groups.length
+      {showType && groups.length
         ? wrap(
             "Type",
             <select
@@ -779,7 +827,7 @@ function SheetFilters({
             </select>,
           )
         : null}
-      {groups.length
+      {showHeading && groups.length
         ? wrap(
             "Heading",
             <select
@@ -800,18 +848,20 @@ function SheetFilters({
             </select>,
           )
         : null}
-      {wrap(
-        "Keyword",
-        <select value={keyword} aria-label="Keyword" onChange={(event) => setKeyword(event.target.value)}>
-          <option value="">{inHeading ? `All ${heading} keywords` : "All keywords"}</option>
-          {options.map((word) => (
-            <option key={word} value={word}>
-              {word} ({counts.get(lower(word)) ?? 0})
-            </option>
-          ))}
-        </select>,
-      )}
-      {organisations.length
+      {showKeyword
+        ? wrap(
+            "Heading keywords",
+            <select value={keyword} aria-label="Heading keyword" onChange={(event) => setKeyword(event.target.value)}>
+              <option value="">{inHeading ? `All ${heading} keywords` : "All keywords"}</option>
+              {options.map((word) => (
+                <option key={word} value={word}>
+                  {word} ({counts.get(lower(word)) ?? 0})
+                </option>
+              ))}
+            </select>,
+          )
+        : null}
+      {showOrganisation && organisations.length
         ? wrap(
             "Organisation",
             <select value={organisation} aria-label="Organisation" onChange={(event) => setOrganisation(event.target.value)}>
@@ -1063,18 +1113,29 @@ function SearchMix({
   const [organisation, setOrganisation] = useState("");
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
-  const inHeading = headingWords(groups, heading);
+  const headingGroup = groups.find((item) => item.heading === heading);
   const lineOf = (row: (typeof statusRows)[number]) => {
     const sent = row.kind === "site" ? row.item.sentLine : row.bid.sentLine;
     if (sent === "Ash" || sent === "Coal") return sent;
-    return typeOfKeyword(groups, row.kind === "site" ? row.item.keyword : row.bid.keyword);
+    const word = row.kind === "site" ? row.item.keyword : row.bid.keyword;
+    const title = row.kind === "site" ? row.item.title : row.bid.title;
+    if (isAiKeyword(word)) {
+      const hit = groups.find((group) => titleKeywordHits(group, title).length > 0);
+      if (hit) return hit.type || "Other";
+    }
+    return typeOfKeyword(groups, word);
   };
   const sourceRows = statusRows.filter((row) => !source || row.kind === source);
   const rows = sourceRows.filter((row) => {
     const word = row.kind === "site" ? row.item.keyword : row.bid.keyword;
+    const title = row.kind === "site" ? row.item.title : row.bid.title;
     if (type && lineOf(row) !== type) return false;
-    if (keyword && lower(word) !== lower(keyword)) return false;
-    if (inHeading && !inHeading.has(lower(word))) return false;
+    if (heading && !underHeading(headingGroup, word, title)) return false;
+    if (keyword) {
+      const hitExact = lower(word) === lower(keyword);
+      const hitAiTitle = isAiKeyword(word) && title.toLowerCase().includes(keyword.toLowerCase());
+      if (!hitExact && !hitAiTitle) return false;
+    }
     if (organisation && !fromOrganisation(row.kind === "site" ? `${row.item.organisation} ${row.item.title}` : `${row.bid.department} ${row.bid.ministry} ${row.bid.title}`, organisation)) return false;
     if (!needle) return true;
     const text =
@@ -1223,6 +1284,7 @@ function SearchMix({
             groups={groups}
             organisations={organisations}
             found={sourceRows.map((row) => (row.kind === "site" ? row.item.keyword : row.bid.keyword))}
+            titles={sourceRows.map((row) => (row.kind === "site" ? row.item.title : row.bid.title))}
             rowTypes={sourceRows.map((row) => lineOf(row))}
             type={type}
             setType={setType}
@@ -1232,18 +1294,40 @@ function SearchMix({
             setHeading={setHeading}
             setKeyword={setKeyword}
             setOrganisation={setOrganisation}
+            showHeading={false}
+            showKeyword={false}
           />
-          <label className="mix-search">
-            Search
-            <input type="search" placeholder="Title, organisation, number…" value={q} onChange={(event) => setQ(event.target.value)} />
-            {q ? (
-              <button type="button" className="mix-search-x" aria-label="Clear search" onClick={() => setQ("")}>
-                ×
-              </button>
-            ) : null}
-          </label>
         </div>
       </div>
+      <div className="mix-filters-bar mix-heading-filters" aria-label="Heading and heading keywords">
+        <SheetFilters
+          labelled
+          groups={groups}
+          organisations={organisations}
+          found={sourceRows.map((row) => (row.kind === "site" ? row.item.keyword : row.bid.keyword))}
+          titles={sourceRows.map((row) => (row.kind === "site" ? row.item.title : row.bid.title))}
+          rowTypes={sourceRows.map((row) => lineOf(row))}
+          type={type}
+          setType={setType}
+          heading={heading}
+          keyword={keyword}
+          organisation={organisation}
+          setHeading={setHeading}
+          setKeyword={setKeyword}
+          setOrganisation={setOrganisation}
+          showType={false}
+          showOrganisation={false}
+        />
+      </div>
+      <label className="mix-search mix-search-row">
+        Search
+        <input type="search" placeholder="Title, organisation, number…" value={q} onChange={(event) => setQ(event.target.value)} />
+        {q ? (
+          <button type="button" className="mix-search-x" aria-label="Clear search" onClick={() => setQ("")}>
+            ×
+          </button>
+        ) : null}
+      </label>
       {activeFilters.length ? (
         <div className="gem-chips mix-active">
           <span className="gem-chip-label">Showing</span>
@@ -1576,12 +1660,24 @@ export function SiteWatch({
   const siteOf = (id: string) => sites.find((site) => site.id === id);
   const counts = Object.fromEntries(TABS.map(([key]) => [key, key ? tenders.filter((item) => item.status === key).length : tenders.length]));
   const needle = query.trim().toLowerCase();
-  const inHeading = headingWords(keywordGroups, heading);
+  const siteHeadingGroup = keywordGroups.find((item) => item.heading === heading);
   const tabbed = tenders.filter((item) => !tab || item.status === tab).filter((item) => !siteFilter || item.siteId === siteFilter);
   const shown = tabbed
-    .filter((item) => !siteType || (item.sentLine === "Ash" || item.sentLine === "Coal" ? item.sentLine : typeOfKeyword(keywordGroups, item.keyword)) === siteType)
-    .filter((item) => !inHeading || inHeading.has(lower(item.keyword)))
-    .filter((item) => !keywordFilter || lower(item.keyword) === lower(keywordFilter))
+    .filter((item) => {
+      if (!siteType) return true;
+      if (item.sentLine === "Ash" || item.sentLine === "Coal") return item.sentLine === siteType;
+      if (isAiKeyword(item.keyword)) {
+        const hit = keywordGroups.find((group) => titleKeywordHits(group, item.title).length > 0);
+        if (hit) return (hit.type || "Other") === siteType;
+      }
+      return typeOfKeyword(keywordGroups, item.keyword) === siteType;
+    })
+    .filter((item) => !heading || underHeading(siteHeadingGroup, item.keyword, item.title))
+    .filter((item) => {
+      if (!keywordFilter) return true;
+      if (lower(item.keyword) === lower(keywordFilter)) return true;
+      return isAiKeyword(item.keyword) && item.title.toLowerCase().includes(keywordFilter.toLowerCase());
+    })
     .filter((item) => !organisation || fromOrganisation(`${item.organisation} ${item.title}`, organisation))
     .filter((item) => !needle || [item.title, item.refNo, item.portalTenderId, item.organisation, item.keyword, siteOf(item.siteId)?.host].join(" ").toLowerCase().includes(needle));
   // One keyword per line under "# Heading | min crore" lines (sheet keywords can hold commas); an older list is comma-separated.
@@ -1865,21 +1961,22 @@ export function SiteWatch({
   // Search results across the website search and the GeM search: found, approved (imported), rejected, conversion, new today.
   const siteBy = stats?.byStatus ?? {};
   const gemBy = (gem?.bids ?? []).reduce<Record<string, number>>((acc, bid) => ({ ...acc, [bid.status]: (acc[bid.status] ?? 0) + 1 }), {});
-  // Found counts what the searches kept; the ones they filtered out (Excluded) are counted on their own.
-  const siteFound = (stats?.total ?? tenders.length) - (siteBy.EXCLUDED ?? 0);
-  const gemFound = (gem?.bids.length ?? 0) - (gemBy.EXCLUDED ?? 0);
-  const foundTotal = siteFound + gemFound;
+  // Card counts match the table tabs: To review = NEW, Approved = IMPORTED, Rejected = IGNORED.
+  const reviewSite = siteBy.NEW ?? 0;
+  const reviewGem = gemBy.NEW ?? 0;
+  const reviewTotal = reviewSite + reviewGem;
   const approvedSite = siteBy.IMPORTED ?? 0;
   const approvedGem = gemBy.IMPORTED ?? 0;
   const reviewedSite = siteBy.IGNORED ?? 0;
   const reviewedGem = gemBy.IGNORED ?? 0;
   const reviewedOut = reviewedSite + reviewedGem;
   const excludedOut = (siteBy.EXCLUDED ?? 0) + (gemBy.EXCLUDED ?? 0);
-  const conversion = foundTotal ? ((approvedSite + approvedGem) / foundTotal) * 100 : 0;
+  const foundPool = reviewTotal + approvedSite + approvedGem + reviewedOut;
+  const conversion = foundPool ? ((approvedSite + approvedGem) / foundPool) * 100 : 0;
   const zoneDay = (value: Date | string) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(value));
   const todayKey = stats?.today ?? zoneDay(new Date());
-  const gemToday = (gem?.bids ?? []).filter((bid) => bid.status !== "EXCLUDED" && zoneDay(bid.firstSeenAt) === todayKey).length;
-  const siteToday = stats?.newToday ?? tenders.filter((item) => item.status !== "EXCLUDED" && zoneDay(item.firstSeenAt) === todayKey).length;
+  const gemToday = (gem?.bids ?? []).filter((bid) => bid.status === "NEW" && zoneDay(bid.firstSeenAt) === todayKey).length;
+  const siteToday = tenders.filter((item) => item.status === "NEW" && zoneDay(item.firstSeenAt) === todayKey).length;
   // Total tenders in search is open on arrival. A second click on the open card hides its table.
   const showResults = (view: "found" | "approved" | "conversion" | "rejected" | "ignored" | "excluded" | "today") => {
     if (view === resultView) {
@@ -1895,18 +1992,18 @@ export function SiteWatch({
       });
     }, 50);
   };
-  // Found tenders (websites and GeM, not the filtered-out ones) by the type of their keyword's heading: Coal or Ash.
+  // To-review chips: Coal / Ash counts among items still waiting (NEW only).
   const typeCounts = (() => {
     const counts = new Map<string, number>(KEYWORD_TYPES.map((name) => [name, 0]));
     const add = (keyword: string, sent?: string) => {
       const name = sent === "Ash" || sent === "Coal" ? sent : typeOfKeyword(keywordGroups, keyword);
       counts.set(name, (counts.get(name) ?? 0) + 1);
     };
-    for (const item of tenders) if (item.status !== "EXCLUDED") add(item.keyword, item.sentLine);
-    for (const bid of gem?.bids ?? []) if (bid.status !== "EXCLUDED") add(bid.keyword, bid.sentLine);
+    for (const item of tenders) if (item.status === "NEW") add(item.keyword, item.sentLine);
+    for (const bid of gem?.bids ?? []) if (bid.status === "NEW") add(bid.keyword, bid.sentLine);
     return [...counts].filter(([name, count]) => KEYWORD_TYPES.includes(name) || count);
   })();
-  /** Opens the found list on Coal or Ash (a second click on the same type while it is open closes the filter). */
+  /** Opens the To review list on Coal or Ash (a second click on the same type while it is open closes the filter). */
   const openType = (name: string) => {
     setMixType((current) => (current === name && resultView === "found" ? "" : name));
     if (resultView !== "found") showResults("found");
@@ -1916,11 +2013,11 @@ export function SiteWatch({
       key: "found",
       icon: "🔎",
       tone: "blue",
-      value: fmt(foundTotal),
-      label: "Total tenders in search",
-      sub: `${fmt(siteFound)} from websites · ${fmt(gemFound)} from GeM`,
-      go: "View tenders →",
-      title: "Every tender the keyword searches found and kept",
+      value: fmt(reviewTotal),
+      label: "To review",
+      sub: `${fmt(reviewSite)} from websites · ${fmt(reviewGem)} from GeM`,
+      go: "View to review →",
+      title: "Tenders still waiting for Import or Ignore",
       open: () => showResults("found"),
       chips: [
         ...typeCounts.map(([name, count]) => ({ label: `${name === "Coal" ? "⚫" : name === "Ash" ? "🔘" : "▫️"} ${name} ${fmt(count)}`, open: () => openType(name) })),
@@ -1945,11 +2042,11 @@ export function SiteWatch({
       tone: "red",
       value: reviewedOut,
       label: "Rejected",
-      sub: `rejected on review · ${reviewedSite} websites + ${reviewedGem} GeM`,
+      sub: `ignored on review · ${reviewedSite} websites + ${reviewedGem} GeM`,
       go: "View rejected →",
       title: "Results a person rejected on review (with the reason)",
       open: () => showResults("rejected"),
-      chips: [],
+      chips: excludedOut ? [{ label: `🚫 ${excludedOut} filtered out`, open: () => showResults("excluded") }] : [],
     },
     {
       key: "conversion",
@@ -1957,7 +2054,7 @@ export function SiteWatch({
       tone: "violet",
       value: `${conversion < 10 ? conversion.toFixed(1) : Math.round(conversion)}%`,
       label: "Conversion ratio",
-      sub: `${approvedSite + approvedGem} approved of ${fmt(foundTotal)} found`,
+      sub: `${approvedSite + approvedGem} approved of ${fmt(foundPool)} found`,
       go: "View approved →",
       title: "Approved tenders as a share of all tenders found",
       open: () => showResults("conversion"),
@@ -1972,7 +2069,7 @@ export function SiteWatch({
       label: "New tenders today",
       sub: `${siteToday} from websites · ${gemToday} from GeM`,
       go: "View new →",
-      title: "Tenders first found today",
+      title: "New tenders still to review that were first found today",
       open: () => showResults("today"),
       chips: [],
     },
@@ -2075,8 +2172,9 @@ export function SiteWatch({
         <div>
           <h2>Tender sites watch</h2>
           <p className="muted">
-            Searches the open tenders on the {sites.length} websites from the master list with the {keywords.length} sourcing keywords. {automatic.length} sites are read automatically (Coal India and
-            its subsidiaries, NTPC, CPPP, IOCL and the state NIC portals list every organisation&apos;s tenders); the rest have no public list a program can read and are linked for checking by hand.
+            Searches the open tenders on the {sites.length} websites from the master list with the {keywords.length} sourcing keywords. {automatic.length} sites are read with keywords (Coal India and its
+            subsidiaries, NTPC, CPPP, IOCL and the state NIC portals); the other {sites.filter((site) => site.method === "MANUAL").length} are searched by the AI tender scraper in the same “Search all
+            sites” pass — all {sites.length} websites.
           </p>
         </div>
         <span className="gem-state">
@@ -2310,6 +2408,7 @@ export function SiteWatch({
             groups={keywordGroups}
             organisations={organisationFilters}
             found={tabbed.map((item) => item.keyword)}
+            titles={tabbed.map((item) => item.title)}
             rowTypes={tabbed.map((item) => (item.sentLine === "Ash" || item.sentLine === "Coal" ? item.sentLine : typeOfKeyword(keywordGroups, item.keyword)))}
             type={siteType}
             setType={setSiteType}
@@ -2482,7 +2581,8 @@ export function SiteWatch({
             <small className="muted">
               {links.length || sites.length} rows in the sheet point to {sites.length} separate websites: {repeatedHosts.length} websites are listed more than once under different names{" "}
               {mostRepeated ? ` (for example ${links[mostRepeated[0] - 1]?.title} is on ${mostRepeated.length} rows)` : ""}, which adds {extraRows} repeated rows. {keywordSites.length} websites are
-              searched with the keywords; the rest have no list a program can read.
+              searched with the keywords; the other {sites.filter((site) => site.method === "MANUAL").length} are read by the AI tender search (same master list, ~{sites.length} sites). Amount
+              thresholds still apply — when the page gives no value, the row shows “Value not given”.
             </small>
           </div>
           <button type="button" className="sk-download" onClick={downloadExcelAll} title="Excel workbook: a summary of counts (total, automated, server not reachable, GeM…), then the full details of each list on its own sheet">

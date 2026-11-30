@@ -3,7 +3,7 @@ import { aiConfigured, AI_MODEL, classifyTitles } from "../src/services/ai-tende
 
 (async () => {
   if (!aiConfigured()) {
-    console.log("No OPENAI_API_KEY: paste it into server/src/services/ai-tender-scraper/.env");
+    console.log("No OpenAI key in server/src/services/ai-tender-scraper/ai.ts");
     process.exit(1);
   }
   console.log(`Model: ${AI_MODEL}`);

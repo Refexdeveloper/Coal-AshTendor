@@ -650,6 +650,12 @@ async function scan(actorInput?: Actor) {
               await db.gemBid.update({ where: { id: known.id }, data: { ...fields, ...(verdict?.data ?? {}), ...(verdict?.below ? { status: "EXCLUDED", error: excludeNote } : {}) } });
               continue;
             }
+            // Same GeM bid already imported or ignored (e.g. under another internal id) must not reopen as To review.
+            const bidNumber = String(first(doc, "b_bid_number") ?? "");
+            if (bidNumber) {
+              const handled = await db.gemBid.findFirst({ where: { bidNumber, status: { in: ["IMPORTED", "IGNORED"] } } });
+              if (handled) continue;
+            }
             // Two keywords searched side by side can find the same bid; the second one simply skips it.
             const created = await db.gemBid
               .create({ data: { ...fields, ...(verdict?.data ?? {}), bidId, keyword, status: exclude ? "EXCLUDED" : "NEW", error: excludeNote } })

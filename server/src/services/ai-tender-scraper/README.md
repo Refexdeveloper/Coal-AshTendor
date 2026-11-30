@@ -1,12 +1,14 @@
 # AI Tender Scraper
 
-Runs automatically after every website search pass ("Re-run search" on Portals, and the scheduled pass).
-Its results go into the same search results table, so they show on the Portals page with no UI change:
-the Coal / Ash split comes from the AI, and the keyword column reads `AI: <reason>`.
+Runs inside every "Search all sites" / scheduled website pass (awaited so the pass covers the full master list).
+Keyword-readable sites (NIC/PAGE) are scanned first; then every MANUAL site is AI-read. Results go into the same
+search results table: Coal / Ash from the AI, keyword column `AI: <reason>`, amount when known or “Value not given”.
 
 What it does
 1. Titles the keyword search read but no keyword matched → OpenAI picks the coal / ash ones.
-2. Websites with no readable list ("check by hand") → OpenAI reads the tender page and lists open coal / ash tenders.
+2. Every MANUAL website on the master list (~100+ of ~147) → OpenAI reads the tender page (like Ai Tender Scraper),
+   keeps open coal / ash tenders, applies the heading amount threshold, and stores `tenderValue` when known.
+   When the amount is not on the page, Portals shows **Value not given** (same as Ai Tender Scraper’s “Amount not found”).
 
 No duplicates, no re-adding
 - A tender already in the results (new, approved, ignored, excluded, failed) is never added again.
@@ -14,5 +16,5 @@ No duplicates, no re-adding
   A company page is read again only when its text changes.
 - Exclude words and closed tenders are skipped.
 
-Setup: set `OPENAI_API_KEY` in `server/.env` (and on Cloud Run). Optional `AI_TENDER_MODEL`, `AI_TENDER_SCRAPER=off`.
+Setup: OpenAI key and model are set directly in `ai.ts` (no `.env`). Deploy that file so production AI search runs.
 Files: `ai.ts` (the two OpenAI calls), `index.ts` (the pass).

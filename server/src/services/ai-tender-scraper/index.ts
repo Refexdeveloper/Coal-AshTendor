@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { db } from "../../db";
 import { mailNewSearchTenders, type FreshTender } from "../notify";
-import { parseKeywordHeadings } from "../site-keywords";
+import { parseKeywordHeadings, type KeywordHeading } from "../site-keywords";
 import { aiConfigured, classifyTitles, extractFromPage, type PageTender } from "./ai";
 
 /**
@@ -22,7 +22,33 @@ import { aiConfigured, classifyTitles, extractFromPage, type PageTender } from "
 const BATCH = 120;
 const AT_ONCE = 3;
 const PAGE_TEXT_LIMIT = 40_000;
-const UA = "Mozilla/5.0 (compatible; CoalAshTenderWatch/1.0; +https://refex.co.in)";
+const UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+/** ₹ / Rs / crore / lakh in free text → INR, or null when the amount is not given. */
+function findAmountINR(text: string) {
+  const t = text.replace(/,/g, "");
+  let m = t.match(/([\d.]+)\s*(crores?|cr\b)/i);
+  if (m) return parseFloat(m[1]) * 1e7;
+  m = t.match(/([\d.]+)\s*(lakhs?|lacs?)\b/i);
+  if (m) return parseFloat(m[1]) * 1e5;
+  m = t.match(/(?:₹|rs\.?|inr)\s*([\d.]{5,})/i) || t.match(/(?:tender value|estimated cost|ecv|contract value|value)[^\d]{0,30}([\d.]{5,})/i);
+  if (m) return parseFloat(m[1]);
+  return null;
+}
+
+/** Minimum rupees from the matched keyword heading, else the lowest min for Coal / Ash (same as Ai Tender Scraper). */
+function minRupeesFor(headings: KeywordHeading[], title: string, line: "Coal" | "Ash") {
+  const lower = title.toLowerCase();
+  const matched = headings
+    .filter((group) => group.keywords.some((word) => lower.includes(word.toLowerCase())))
+    .map((group) => group.minCrore);
+  if (matched.length) return Math.min(...matched) * 1e7;
+  const byLine = headings.filter((group) => group.type === line).map((group) => group.minCrore);
+  return byLine.length ? Math.min(...byLine) * 1e7 : 0;
+}
+
+const croreLabel = (rupees: number) => `₹${(rupees / 1e7).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr`;
 
 export type UnmatchedRow = {
   siteId: string;
@@ -42,15 +68,45 @@ let running: Promise<unknown> | null = null;
 export const aiScraperRunning = () => Boolean(running);
 export { aiConfigured };
 
+export type AiScrapeSummary = {
+  titlesSent: number;
+  titlesAdded: number;
+  pagesTried: number;
+  pagesRead: number;
+  pagesAdded: number;
+  pagesExcluded: number;
+  errors: number;
+};
+
+export type AiScrapeOptions = {
+  /** Limit MANUAL page reads to one WatchSite id (single-site re-run). */
+  onlySiteId?: string;
+  /** Called after each MANUAL site is attempted (for Search-all progress). */
+  onSite?: (info: { host: string; name: string; done: number; total: number }) => void;
+};
+
 /** Starts a pass in the background (one at a time). Does nothing when no AI key is set. */
-export function startAiTenderScraper(unmatched: UnmatchedRow[]) {
-  if (!aiConfigured() || running) return;
-  running = scrape(unmatched)
-    .then((summary) => console.log(`[ai-tender-scraper] ${JSON.stringify(summary)}`))
-    .catch((error) => console.error("[ai-tender-scraper] failed", error))
+export function startAiTenderScraper(unmatched: UnmatchedRow[], options?: AiScrapeOptions) {
+  void runAiTenderScraper(unmatched, options);
+}
+
+/** Runs the AI pass and waits for it (used by Search all sites so all ~147 websites are covered). */
+export function runAiTenderScraper(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Promise<AiScrapeSummary | null> {
+  if (!aiConfigured()) return Promise.resolve(null);
+  if (running) return running as Promise<AiScrapeSummary | null>;
+  running = scrape(unmatched, options)
+    .then((summary) => {
+      console.log(`[ai-tender-scraper] ${JSON.stringify(summary)}`);
+      return summary;
+    })
+    .catch((error) => {
+      console.error("[ai-tender-scraper] failed", error);
+      return null;
+    })
     .finally(() => {
       running = null;
     });
+  return running as Promise<AiScrapeSummary | null>;
 }
 
 const sha = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 20);
@@ -58,11 +114,39 @@ const when = (date: Date | null) =>
   date ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date) : "";
 const keywordOf = (reason: string) => `AI: ${reason}`.slice(0, 180);
 
+const normId = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+const normText = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
+
 /** Every key already in the search results, whatever its status, and every key the AI has already read. */
 async function knownKeys() {
-  const results = (await db.siteTender.findMany({ select: { tenderKey: true } })) as { tenderKey: string }[];
+  const results = (await db.siteTender.findMany({
+    select: { tenderKey: true, portalTenderId: true, refNo: true, title: true, organisation: true, status: true },
+  })) as { tenderKey: string; portalTenderId: string; refNo: string; title: string; organisation: string; status: string }[];
   const checked = (await db.aiCheckedTender.findMany({ select: { tenderKey: true, reason: true } })) as { tenderKey: string; reason: string }[];
-  return { results: new Set(results.map((row) => row.tenderKey)), checked: new Map(checked.map((row) => [row.tenderKey, row.reason])) };
+  const handled = new Set<string>();
+  for (const row of results) {
+    if (row.status !== "IMPORTED" && row.status !== "IGNORED") continue;
+    if (row.portalTenderId) handled.add(`id:${normId(row.portalTenderId)}`);
+    if (row.refNo) handled.add(`ref:${normId(row.refNo)}`);
+    const title = normText(row.title);
+    if (title) handled.add(`title:${title}|${normText(row.organisation)}`);
+  }
+  return {
+    results: new Set(results.map((row) => row.tenderKey)),
+    checked: new Map(checked.map((row) => [row.tenderKey, row.reason])),
+    handled,
+  };
+}
+
+/** True when Import / Ignore already handled this tender under another key (stops AI duplicates). */
+function alreadyHandled(
+  handled: Set<string>,
+  row: { tenderId?: string; refNo?: string; title?: string; organisation?: string },
+) {
+  if (row.tenderId && handled.has(`id:${normId(row.tenderId)}`)) return true;
+  if (row.refNo && handled.has(`ref:${normId(row.refNo)}`)) return true;
+  const title = normText(row.title || "");
+  return Boolean(title && handled.has(`title:${title}|${normText(row.organisation || "")}`));
 }
 
 async function remember(tenderKey: string, relevant: boolean, line = "", reason = "") {
@@ -80,19 +164,19 @@ async function inBatches<T>(items: T[], size: number, work: (batch: T[]) => Prom
   );
 }
 
-async function scrape(unmatched: UnmatchedRow[]) {
+async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Promise<AiScrapeSummary> {
   const portal = await db.portal.findFirst({ where: { accessMethod: "SITE_WATCH" } });
-  const keywords = parseKeywordHeadings(String(portal?.keywords || ""))
-    .map((group) => `${group.heading}: ${group.keywords.join(", ")}`)
-    .join("\n");
+  const headings = parseKeywordHeadings(String(portal?.keywords || ""));
+  const keywords = headings.map((group) => `${group.heading} (>${group.minCrore} Cr): ${group.keywords.join(", ")}`).join("\n");
   const known = await knownKeys();
   const fresh: FreshTender[] = [];
-  const summary = { titlesSent: 0, titlesAdded: 0, pagesRead: 0, pagesAdded: 0, errors: 0 };
+  const summary: AiScrapeSummary = { titlesSent: 0, titlesAdded: 0, pagesRead: 0, pagesTried: 0, pagesAdded: 0, pagesExcluded: 0, errors: 0 };
 
   // 1. Titles no keyword matched, still open, never in the results and never read by the AI.
   const seen = new Set<string>();
   const todo = unmatched.filter((row) => {
     if (seen.has(row.key) || known.results.has(row.key) || known.checked.has(row.key)) return false;
+    if (alreadyHandled(known.handled, { tenderId: row.tenderId, refNo: row.refNo, title: row.title, organisation: row.organisation })) return false;
     seen.add(row.key);
     return !row.closingAt || row.closingAt.getTime() >= Date.now();
   });
@@ -132,69 +216,108 @@ async function scrape(unmatched: UnmatchedRow[]) {
         })
         .catch(() => null); // the key is unique: a row the keyword pass just added stays as it is
       if (!created) continue;
+      known.results.add(row.key);
+      if (row.tenderId) known.handled.add(`id:${normId(row.tenderId)}`);
+      if (row.refNo) known.handled.add(`ref:${normId(row.refNo)}`);
+      known.handled.add(`title:${normText(row.title)}|${normText(row.organisation)}`);
       summary.titlesAdded += 1;
       fresh.push({ source: row.siteName, number: row.tenderId, title: row.title, organisation: row.organisation, keyword: keywordOf(verdict.reason), closes: when(row.closingAt) });
     }
   });
 
-  // 2. Websites checked by hand: the AI reads their tender page.
-  const manual = (await db.watchSite.findMany({ where: { method: "MANUAL" }, orderBy: { host: "asc" } })) as { id: string; host: string; name: string; url: string }[];
+  // 2. Every MANUAL website (~100+ of the ~147 master list): AI reads the tender page like Ai Tender Scraper.
+  const manual = (
+    (await db.watchSite.findMany({
+      where: { method: "MANUAL", ...(options?.onlySiteId ? { id: options.onlySiteId } : {}) },
+      orderBy: { host: "asc" },
+    })) as { id: string; host: string; name: string; url: string }[]
+  ).filter((site) => /^https?:\/\//.test(site.url));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-  await inBatches(manual.filter((site) => /^https?:\/\//.test(site.url)), 1, async ([site]) => {
-    let text: string;
+  let manualDone = 0;
+  await inBatches(manual, 1, async ([site]) => {
+    summary.pagesTried += 1;
     try {
-      text = await pageText(site.url);
-    } catch {
-      return; // the site did not answer; tried again next pass
-    }
-    if (text.length < 200) return; // the list loads by script: nothing to read
-    const pageKey = `page:${site.host}`;
-    const digest = sha(text);
-    if (known.checked.get(pageKey) === digest) return; // unchanged since the AI last read it
-    let found: PageTender[];
-    try {
-      found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
-    } catch (error) {
-      summary.errors += 1;
-      console.error(`[ai-tender-scraper] ${site.host} page failed`, error);
-      return;
-    }
-    summary.pagesRead += 1;
-    await remember(pageKey, found.length > 0, "", digest);
-    for (const tender of found) {
-      const key = `${site.host}:ai-${sha(`${tender.refNo}|${tender.title}`.toLowerCase())}`;
-      if (known.results.has(key)) continue;
-      const closingAt = dateOf(tender.closing, true);
-      if (!closingAt || closingAt.getTime() < Date.now()) continue; // live tenders only
-      let link = "";
+      let text: string;
       try {
-        link = tender.link ? new URL(tender.link, site.url).toString() : "";
-      } catch {
-        /* no usable link */
+        text = await pageText(site.url);
+      } catch (error) {
+        summary.errors += 1;
+        console.error(`[ai-tender-scraper] ${site.host} fetch failed`, error instanceof Error ? error.message : error);
+        return;
       }
-      const created = await db.siteTender
-        .create({
-          data: {
-            siteId: site.id,
-            tenderKey: key,
-            portalTenderId: "",
-            refNo: tender.refNo.slice(0, 2000),
-            title: tender.title.slice(0, 4000),
-            organisation: site.name.split(" / ").find((part) => !/^[\w-]+(\.[\w-]+)+$/.test(part.trim()))?.trim() ?? site.host,
-            link: /^https?:/.test(link) ? link.slice(0, 1000) : "",
-            publishedAt: dateOf(tender.published, false),
-            closingAt,
-            keyword: keywordOf(tender.reason),
-            sentLine: tender.line,
-            status: "NEW",
-            error: "",
-          },
-        })
-        .catch(() => null);
-      if (!created) continue;
-      known.results.add(key);
-      summary.pagesAdded += 1;
-      fresh.push({ source: site.name, number: tender.refNo, title: tender.title, organisation: site.host, keyword: keywordOf(tender.reason), closes: when(closingAt) });
+      if (text.length < 80) return; // almost empty; JS-only pages stay for a later pass
+      const pageKey = `page:${site.host}`;
+      const digest = sha(text);
+      if (known.checked.get(pageKey) === digest) return; // unchanged since the AI last read it
+      let found: PageTender[];
+      try {
+        found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
+      } catch (error) {
+        summary.errors += 1;
+        console.error(`[ai-tender-scraper] ${site.host} page failed`, error);
+        return;
+      }
+      summary.pagesRead += 1;
+      await remember(pageKey, found.length > 0, "", digest);
+      for (const tender of found) {
+        const key = `${site.host}:ai-${sha(`${tender.refNo}|${tender.title}`.toLowerCase())}`;
+        if (known.results.has(key)) continue;
+        const organisation = site.name.split(" / ").find((part) => !/^[\w-]+(\.[\w-]+)+$/.test(part.trim()))?.trim() ?? site.host;
+        if (alreadyHandled(known.handled, { refNo: tender.refNo, title: tender.title, organisation })) continue;
+        const closingAt = dateOf(tender.closing, true);
+        if (!closingAt || closingAt.getTime() < Date.now()) continue; // live tenders only
+        let link = "";
+        try {
+          link = tender.link ? new URL(tender.link, site.url).toString() : "";
+        } catch {
+          /* no usable link */
+        }
+        const amount =
+          (typeof tender.amountInr === "number" && tender.amountInr > 0 ? tender.amountInr : null) ??
+          findAmountINR(`${tender.title} ${tender.refNo} ${tender.reason}`) ??
+          findAmountINR(text);
+        const minimum = minRupeesFor(headings, tender.title, tender.line);
+        const below = minimum > 0 && amount !== null && amount <= minimum;
+        const excludeNote = below ? `Tender value ${croreLabel(amount!)} is not above the ${croreLabel(minimum)} the sheet asks for.` : "";
+        if (below) summary.pagesExcluded += 1;
+        const created = await db.siteTender
+          .create({
+            data: {
+              siteId: site.id,
+              tenderKey: key,
+              portalTenderId: "",
+              refNo: tender.refNo.slice(0, 2000),
+              title: tender.title.slice(0, 4000),
+              organisation,
+              link: /^https?:/.test(link) ? link.slice(0, 1000) : "",
+              publishedAt: dateOf(tender.published, false),
+              closingAt,
+              keyword: keywordOf(tender.reason),
+              sentLine: tender.line,
+              status: below ? "EXCLUDED" : "NEW",
+              error: excludeNote,
+              ...(amount !== null ? { tenderValue: amount } : {}),
+            },
+          })
+          .catch(() => null);
+        if (!created) continue;
+        known.results.add(key);
+        if (tender.refNo) known.handled.add(`ref:${normId(tender.refNo)}`);
+        known.handled.add(`title:${normText(tender.title)}|${normText(organisation)}`);
+        if (below) continue;
+        summary.pagesAdded += 1;
+        fresh.push({
+          source: site.name,
+          number: tender.refNo,
+          title: tender.title,
+          organisation: site.host,
+          keyword: keywordOf(tender.reason),
+          closes: when(closingAt),
+        });
+      }
+    } finally {
+      manualDone += 1;
+      options?.onSite?.({ host: site.host, name: site.name, done: manualDone, total: manual.length });
     }
   });
 
@@ -211,14 +334,33 @@ function dateOf(value: string, endOfDay: boolean) {
 }
 
 /** The visible text of a page with its links kept as [text](address), for the AI to read. */
-export async function pageText(url: string) {
+export async function pageText(url: string, hops = 0): Promise<string> {
   const response = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "en-IN,en;q=0.9" },
+    headers: {
+      "User-Agent": UA,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-IN,en;q=0.9",
+    },
     redirect: "follow",
     signal: AbortSignal.timeout(45_000),
   });
   if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}.`);
-  return htmlToText(await response.text());
+  const html = await response.text();
+  // Follow tiny meta / JS redirects (many NIC / PSU tender pages do this), same idea as Ai Tender Scraper.
+  if (hops < 3 && html.length < 3000) {
+    const redir =
+      html.match(/http-equiv=["']?refresh["']?[^>]*url=([^"'\s>]+)/i) ||
+      html.match(/(?:window\.)?location(?:\.href)?\s*=\s*["']([^"']+)["']/i);
+    if (redir?.[1]) {
+      try {
+        const next = new URL(redir[1].replace(/&amp;/g, "&"), response.url || url).toString();
+        if (next !== url) return pageText(next, hops + 1);
+      } catch {
+        /* keep this page */
+      }
+    }
+  }
+  return htmlToText(html);
 }
 
 /** HTML → its visible text, links kept as [text](address). */

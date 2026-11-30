@@ -6,7 +6,7 @@ import { GEM_EXCLUDES } from "./gem-keywords";
 import { isYellowKeyword, minimumRupees, parseKeywordHeadings, SHEET_KEYWORD_TEXT, SITE_KEYWORD_SHEET } from "./site-keywords";
 import { mailNewSearchTenders, type FreshTender } from "./notify";
 import { SITE_SEEDS } from "./site-list";
-import { startAiTenderScraper, type UnmatchedRow } from "./ai-tender-scraper";
+import { runAiTenderScraper, type UnmatchedRow } from "./ai-tender-scraper";
 
 /**
  * Tender sites watch. Reads the open tenders on the websites from the "Master Classification - Direct Website Links"
@@ -300,7 +300,8 @@ export async function siteWatchPortal() {
     // no longer excluded (the sheet searches it), and every earlier result goes except the tenders already added
     // to the pipeline, so the list holds only what the new keywords and amounts find.
     const excludes = splitList(portal.excludeWords || "").filter((word) => !/^(mdo|mine developer)$/i.test(word));
-    await db.siteTender.deleteMany({ where: { status: { not: "IMPORTED" } } });
+    // Keep imported and ignored decisions; only clear open / auto-filtered / failed rows for the new sheet.
+    await db.siteTender.deleteMany({ where: { status: { in: ["NEW", "EXCLUDED", "FAILED"] } } });
     await db.watchSite.updateMany({ where: {}, data: { matched: 0 } }).catch(() => undefined);
     portal = await db.portal.update({
       where: { id: portal.id },
@@ -393,16 +394,35 @@ async function scan(onlySiteId?: string) {
   const headings = parseKeywordHeadings(portal.keywords || "");
   const keywords = headings.flatMap((group) => group.keywords).filter((word) => !isYellowKeyword(word));
   const excludes = splitList(portal.excludeWords || "");
-  const sites = ((await db.watchSite.findMany({ where: { enabled: true }, orderBy: { host: "asc" } })) as Site[]).filter(
-    (site) => site.method !== "MANUAL" && (!onlySiteId || site.id === onlySiteId),
-  );
+  const allSites = (await db.watchSite.findMany({ orderBy: { host: "asc" } })) as Site[];
+  const sites = allSites.filter((site) => site.method !== "MANUAL" && (!onlySiteId || site.id === onlySiteId));
+  // MANUAL sites are searched by the AI tender scraper in the same "Search all sites" pass (full master list ~147).
+  const manualSites = allSites.filter((site) => site.method === "MANUAL" && /^https?:\/\//.test(site.url) && (!onlySiteId || site.id === onlySiteId));
   const run = await db.crawlerRun.create({ data: { portalId: portal.id, status: "RUNNING" } });
   await db.portal.update({ where: { id: portal.id }, data: { lastStatus: "RUNNING", lastError: "" } });
-  const summary = { sites: sites.length, organisations: 0, checked: 0, matched: 0, newMatches: 0, excluded: 0, errors: [] as string[] };
+  const summary = {
+    sites: sites.length + manualSites.length,
+    keywordSites: sites.length,
+    aiSites: manualSites.length,
+    organisations: 0,
+    checked: 0,
+    matched: 0,
+    newMatches: 0,
+    excluded: 0,
+    errors: [] as string[],
+  };
   const fresh: FreshTender[] = [];
   // Open titles no keyword matched: the AI tender scraper reads them after the pass (see ai-tender-scraper/).
   const unmatched: UnmatchedRow[] = [];
-  progress = { startedAt: new Date(), sites: sites.length, done: 0, active: [], organisations: 0, checked: 0, matched: 0 };
+  progress = {
+    startedAt: new Date(),
+    sites: sites.length + manualSites.length,
+    done: 0,
+    active: [],
+    organisations: 0,
+    checked: 0,
+    matched: 0,
+  };
 
   const keep = async (site: Site, found: FoundTender, get?: (path: string) => Promise<string>) => {
     summary.checked += 1;
@@ -472,6 +492,15 @@ async function scan(onlySiteId?: string) {
       const drop = below && known.status === "NEW";
       await db.siteTender.update({ where: { id: known.id }, data: { ...fields, ...(drop ? { status: "EXCLUDED", error: excludeNote } : {}) } });
       return !exclude;
+    }
+    // Same tender already imported or ignored under another key must not come back as To review.
+    const handledOr = [
+      ...(found.tenderId ? [{ portalTenderId: found.tenderId.slice(0, 190) }] : []),
+      ...(found.refNo ? [{ refNo: found.refNo.slice(0, 2000) }] : []),
+    ];
+    if (handledOr.length) {
+      const handled = await db.siteTender.findFirst({ where: { status: { in: ["IMPORTED", "IGNORED"] }, OR: handledOr } });
+      if (handled) return !exclude;
     }
     const created = await db.siteTender
       .create({ data: { ...fields, tenderKey: found.key.slice(0, 250), keyword, status: exclude ? "EXCLUDED" : "NEW", error: excludeNote } })
@@ -550,15 +579,36 @@ async function scan(onlySiteId?: string) {
         while (queue.length) await scanSite(queue.shift()!);
       }),
     );
+    // Same pass: AI searches every MANUAL website so "Search all sites" covers the full master list (~147).
+    let aiDone = 0;
+    const ai = await runAiTenderScraper(unmatched, {
+      onlySiteId,
+      onSite: ({ name }) => {
+        if (!progress) return;
+        aiDone += 1;
+        progress.active = [siteName(name)];
+        progress.done = sites.length + aiDone;
+      },
+    });
+    if (progress) {
+      progress.active = [];
+      progress.done = progress.sites;
+      if (ai) progress.matched = summary.matched + ai.titlesAdded + ai.pagesAdded;
+    }
+    if (ai) {
+      summary.newMatches += ai.titlesAdded + ai.pagesAdded;
+      summary.matched += ai.titlesAdded + ai.pagesAdded;
+      summary.excluded += ai.pagesExcluded;
+      if (ai.errors) summary.errors.push(`AI tender search: ${ai.errors} site error(s)`);
+    }
     const status = summary.errors.length ? "PARTIAL" : "SUCCESS";
     const errorSummary = [
-      `${summary.sites} sites · ${summary.organisations} organisation lists · ${summary.checked} tenders checked · ${summary.matched} matching (${summary.newMatches} new)${summary.excluded ? ` · ${summary.excluded} excluded` : ""}`,
+      `${summary.sites} sites (${summary.keywordSites} keywords + ${summary.aiSites} AI) · ${summary.organisations} organisation lists · ${summary.checked} tenders checked · ${summary.matched} matching (${summary.newMatches} new)${summary.excluded ? ` · ${summary.excluded} excluded` : ""}${ai ? ` · AI +${ai.titlesAdded + ai.pagesAdded}` : ""}`,
       ...summary.errors,
     ].join("\n");
     await db.crawlerRun.update({ where: { id: run.id }, data: { status, finishedAt: new Date(), discovered: summary.newMatches, errorSummary } });
     await db.portal.update({ where: { id: portal.id }, data: { lastStatus: status, lastScanAt: new Date(), lastError: summary.errors.join("\n").slice(0, 2000) } });
     await mailNewSearchTenders(fresh);
-    startAiTenderScraper(unmatched);
     return summary;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
