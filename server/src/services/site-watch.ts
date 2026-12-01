@@ -33,6 +33,9 @@ export const siteName = (name: string) => {
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const normId = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+const normText = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
+
 const splitList = (value: string) =>
   value
     .split(/[,\n;]+/)
@@ -412,6 +415,18 @@ async function scan(onlySiteId?: string) {
     errors: [] as string[],
   };
   const fresh: FreshTender[] = [];
+  // Imported / ignored (Rejected) fingerprints — never recreate as To review under another key.
+  const handledRows = (await db.siteTender.findMany({
+    where: { status: { in: ["IMPORTED", "IGNORED"] } },
+    select: { portalTenderId: true, refNo: true, title: true },
+  })) as { portalTenderId: string; refNo: string; title: string }[];
+  const handledKeys = new Set<string>();
+  for (const row of handledRows) {
+    if (row.portalTenderId) handledKeys.add(`id:${normId(row.portalTenderId)}`);
+    if (row.refNo) handledKeys.add(`ref:${normId(row.refNo)}`);
+    const title = normText(row.title);
+    if (title) handledKeys.add(`title:${title}`);
+  }
   // Open titles no keyword matched: the AI tender scraper reads them after the pass (see ai-tender-scraper/).
   const unmatched: UnmatchedRow[] = [];
   progress = {
@@ -431,7 +446,12 @@ async function scan(onlySiteId?: string) {
     const keyword = hits[0];
     if (!keyword) {
       const closesAt = nicTime(found.closing).date;
-      if ((!closesAt || closesAt.getTime() >= Date.now()) && !siteExcludedBy(found.title, excludes)) {
+      const titleKey = normText(found.title);
+      const alreadyDone =
+        (found.tenderId && handledKeys.has(`id:${normId(found.tenderId)}`)) ||
+        (found.refNo && handledKeys.has(`ref:${normId(found.refNo)}`)) ||
+        (titleKey && handledKeys.has(`title:${titleKey}`));
+      if ((!closesAt || closesAt.getTime() >= Date.now()) && !siteExcludedBy(found.title, excludes) && !alreadyDone) {
         unmatched.push({
           siteId: site.id,
           siteName: site.name,
@@ -493,19 +513,22 @@ async function scan(onlySiteId?: string) {
       await db.siteTender.update({ where: { id: known.id }, data: { ...fields, ...(drop ? { status: "EXCLUDED", error: excludeNote } : {}) } });
       return !exclude;
     }
-    // Same tender already imported or ignored under another key must not come back as To review.
-    const handledOr = [
-      ...(found.tenderId ? [{ portalTenderId: found.tenderId.slice(0, 190) }] : []),
-      ...(found.refNo ? [{ refNo: found.refNo.slice(0, 2000) }] : []),
-    ];
-    if (handledOr.length) {
-      const handled = await db.siteTender.findFirst({ where: { status: { in: ["IMPORTED", "IGNORED"] }, OR: handledOr } });
-      if (handled) return !exclude;
+    // Same tender already imported or ignored (Rejected) under another key/title must not come back as To review.
+    const titleKey = normText(found.title);
+    if (
+      (found.tenderId && handledKeys.has(`id:${normId(found.tenderId)}`)) ||
+      (found.refNo && handledKeys.has(`ref:${normId(found.refNo)}`)) ||
+      (titleKey && handledKeys.has(`title:${titleKey}`))
+    ) {
+      return !exclude;
     }
     const created = await db.siteTender
       .create({ data: { ...fields, tenderKey: found.key.slice(0, 250), keyword, status: exclude ? "EXCLUDED" : "NEW", error: excludeNote } })
       .catch(() => null);
     if (created && !exclude) {
+      if (fields.portalTenderId) handledKeys.add(`id:${normId(fields.portalTenderId)}`);
+      if (fields.refNo) handledKeys.add(`ref:${normId(fields.refNo)}`);
+      if (titleKey) handledKeys.add(`title:${titleKey}`);
       summary.newMatches += 1;
       fresh.push({
         source: site.name,
@@ -581,14 +604,18 @@ async function scan(onlySiteId?: string) {
     );
     // Same pass: AI searches every MANUAL website so "Search all sites" covers the full master list (~147).
     let aiDone = 0;
+    if (progress) {
+      progress.active = ["AI tender search…"];
+      progress.done = sites.length;
+    }
     const ai = await runAiTenderScraper(unmatched, {
       onlySiteId,
-      // Re-read MANUAL pages on Search all sites so live picks up AI hits (and code fixes) instead of AI +0.
-      recheck: !onlySiteId,
+      // Always re-read MANUAL pages so live AI search cannot stick on AI +0 from an old digest.
+      recheck: true,
       onSite: ({ name }) => {
         if (!progress) return;
         aiDone += 1;
-        progress.active = [siteName(name)];
+        progress.active = [`AI · ${siteName(name)}`];
         progress.done = sites.length + aiDone;
       },
     });
@@ -602,6 +629,10 @@ async function scan(onlySiteId?: string) {
       summary.matched += ai.titlesAdded + ai.pagesAdded;
       summary.excluded += ai.pagesExcluded;
       if (ai.errors) summary.errors.push(`AI tender search: ${ai.errors} site error(s)`);
+      console.log(`[site-watch] AI tender search +${ai.titlesAdded + ai.pagesAdded} (titles ${ai.titlesAdded}, pages ${ai.pagesAdded}, tried ${ai.pagesTried})`);
+    } else {
+      summary.errors.push("AI tender search did not run or failed — check server logs for [ai-tender-scraper]");
+      console.error("[site-watch] AI tender search returned null");
     }
     const status = summary.errors.length ? "PARTIAL" : "SUCCESS";
     const errorSummary = [

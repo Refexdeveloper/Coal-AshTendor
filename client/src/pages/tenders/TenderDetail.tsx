@@ -199,21 +199,36 @@ export default function TenderPage() {
   const [gem, setGem] = useState<GemProgress | null>(null);
   const { data, error, reload } = useApi<Data>(`/tenders/${encodeURIComponent(id)}`);
   const readingOcr = Boolean(data?.tender.ocrStatus === "PROCESSING" || data?.tender.documents.some((document) => document.ocrJson?.trim() === "PENDING"));
+  const [ocrWaitStarted, setOcrWaitStarted] = useState<number | null>(null);
+  const [ocrWaitTimedOut, setOcrWaitTimedOut] = useState(false);
   const focusTask = search.get("task");
   useEffect(() => {
     setGem(null);
+    setOcrWaitStarted(null);
+    setOcrWaitTimedOut(false);
   }, [id]);
   useEffect(() => {
     if (!data || !focusTask) return;
     document.getElementById(`task-${focusTask}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [data, focusTask]);
   useEffect(() => {
-    if (!readingOcr) return;
+    if (!readingOcr) {
+      setOcrWaitStarted(null);
+      setOcrWaitTimedOut(false);
+      return;
+    }
+    const started = ocrWaitStarted ?? Date.now();
+    if (ocrWaitStarted == null) setOcrWaitStarted(started);
     const timer = window.setInterval(() => void reload(), 3000);
-    return () => window.clearInterval(timer);
-  }, [readingOcr, reload]);
+    const giveUp = window.setTimeout(() => setOcrWaitTimedOut(true), Math.max(0, 100_000 - (Date.now() - started)));
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(giveUp);
+    };
+  }, [readingOcr, reload, ocrWaitStarted]);
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <Loading />;
-  if (readingOcr) {
+  // Block only briefly; after ~100s open the tender so Import as tender never hangs on this screen.
+  if (readingOcr && !ocrWaitTimedOut) {
     return (
       <section className="panel reading-wait" role="status">
         <div className="reading-doc" aria-hidden>
@@ -221,7 +236,7 @@ export default function TenderPage() {
           <span className="scan" />
         </div>
         <strong>Waiting for the OCR response…</strong>
-        <p className="muted">This stays until the extract comes back. The tender is shown after that.</p>
+        <p className="muted">Usually under a minute. If Unfyd is slow, the tender opens automatically so you can keep working.</p>
       </section>
     );
   }
@@ -360,7 +375,15 @@ export default function TenderPage() {
               {data.plan.line === "COAL" ? "Coal business" : "Ash business"}
               {data.plan.salesOwner ? <small>· Sales: {data.plan.salesOwner}</small> : null}
             </span>
-            {tender.source === "CRAWLER" ? <span className="pill info">Discovered on portal</span> : null}
+            {tender.source === "CRAWLER" ? (
+              <span className="pill info" title={tender.portalName || undefined}>
+                From portal{tender.portalName ? ` · ${tender.portalName.replace(/\s*\(.*\)$/, "")}` : ""}
+              </span>
+            ) : (
+              <span className="pill neutral" title={tender.portalName || undefined}>
+                Manually added{tender.portalName ? ` · ${tender.portalName}` : ""}
+              </span>
+            )}
           </div>
           <h1>
             <span className="ember-text">{tender.projectName || "Untitled tender"}</span>
@@ -421,6 +444,9 @@ export default function TenderPage() {
             Open this tender on the website →
           </a>
         </p>
+      ) : null}
+      {readingOcr ? (
+        <p className="banner warn">OCR is still running in the background. Fields will fill when Unfyd answers; you can enter them by hand meanwhile.</p>
       ) : null}
       {tender.ocrStatus === "FAILED" && tender.documents.length ? (
         <p className="banner bad">Text could not be read from the upload. Enter the fields in Tender details, or upload a readable copy. The workflow stays open.</p>

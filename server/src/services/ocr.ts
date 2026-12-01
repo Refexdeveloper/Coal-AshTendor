@@ -213,8 +213,8 @@ async function linkProblem(url: string) {
   }
 }
 
-const ATTEMPT_MS = 10 * 60 * 1000;
-const TOTAL_MS = 10 * 60 * 1000;
+const ATTEMPT_MS = 60 * 1000;
+const TOTAL_MS = 90 * 1000;
 const RETRY_STATUS = new Set([502, 503, 504]);
 
 function sleep(ms: number) {

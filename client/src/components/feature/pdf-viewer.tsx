@@ -29,25 +29,46 @@ export default function PdfViewer({ src, name, onLink }: { src: string; name: st
   const scroller = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
 
+  const [failNote, setFailNote] = useState("");
+
   useEffect(() => {
     let cancelled = false;
-    const task = getDocument({ url: src, withCredentials: true });
+    let task: ReturnType<typeof getDocument> | null = null;
     setPdf(null);
     setFailed(false);
+    setFailNote("");
     setTexts(null);
-    task.promise
-      .then(async (doc) => {
+
+    // Fetch with session cookies first, then hand bytes to pdf.js.
+    // Loading by URL alone often fails on /api auth routes (range requests / credential quirks).
+    (async () => {
+      try {
+        const response = await fetch(src, { credentials: "include", headers: { Accept: "application/pdf,*/*" } });
+        if (!response.ok) {
+          const text = await response.text().catch(() => "");
+          throw new Error(text.trim().slice(0, 180) || `Document request failed (${response.status}).`);
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.byteLength < 5 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== "%PDF") {
+          throw new Error("The server did not return a PDF file.");
+        }
+        if (cancelled) return;
+        task = getDocument({ data: bytes, disableRange: true, disableStream: true });
+        const doc = await task.promise;
         const pages = await Promise.all(Array.from({ length: doc.numPages }, (_, i) => doc.getPage(i + 1)));
         if (cancelled) return;
         setSizes(pages.map((p) => p.getViewport({ scale: 1 })).map(({ width, height }) => ({ width, height })));
         setPdf(doc);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
+      } catch (error) {
+        if (cancelled) return;
+        setFailNote(error instanceof Error ? error.message : "The document could not be opened.");
+        setFailed(true);
+      }
+    })();
+
     return () => {
       cancelled = true;
-      void task.destroy();
+      if (task) void task.destroy();
     };
   }, [src]);
 
@@ -248,6 +269,7 @@ export default function PdfViewer({ src, name, onLink }: { src: string; name: st
           {failed ? (
             <div className="pdfv-state">
               <p>This PDF could not be shown here.</p>
+              {failNote ? <p className="muted">{failNote}</p> : null}
               <a className="btn ghost" href={src} target="_blank" rel="noreferrer">
                 Open it in a new tab
               </a>

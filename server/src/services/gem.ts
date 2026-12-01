@@ -190,11 +190,36 @@ export async function downloadBidDocument(doc: GemDoc) {
   const type = Number(first(doc, "b_bid_type") ?? 1);
   const evalType = Number(first(doc, "b_eval_type") ?? 0);
   const path = type === 5 ? "showdirectradocumentPdf" : type === 2 && evalType > 0 ? "showradocumentPdf" : "showbidDocument";
-  const response = await fetch(`${BASE}/${path}/${id}`, { headers: { "User-Agent": UA } });
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (!response.ok || bytes.subarray(0, 4).toString() !== "%PDF") throw new Error(`The bid document did not download (GeM answered ${response.status}).`);
-  const number = String(first(doc, "b_bid_number") ?? id).replace(/[^A-Za-z0-9-]+/g, "-");
-  return { name: `${number}.pdf`, type: "application/pdf", buffer: bytes };
+  const url = `${BASE}/${path}/${id}`;
+  let lastError = "The bid document did not download.";
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": UA,
+          Accept: "application/pdf,*/*",
+          Referer: `${BASE}/all-bids`,
+        },
+        signal: AbortSignal.timeout(60_000),
+      });
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!response.ok || bytes.subarray(0, 4).toString() !== "%PDF") {
+        lastError = `The bid document did not download (GeM answered ${response.status}).`;
+        if (attempt < 3) {
+          await sleep(PAUSE_MS * attempt);
+          continue;
+        }
+        throw new Error(lastError);
+      }
+      const number = String(first(doc, "b_bid_number") ?? id).replace(/[^A-Za-z0-9-]+/g, "-");
+      return { name: `${number}.pdf`, type: "application/pdf", buffer: bytes };
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : lastError;
+      if (attempt >= 3) throw new Error(lastError);
+      await sleep(PAUSE_MS * attempt);
+    }
+  }
+  throw new Error(lastError);
 }
 
 /** A document the bid PDF links to: the buyer's uploads, the ATC, the BOQ and the technical specification. */
@@ -667,10 +692,14 @@ async function scan(actorInput?: Actor) {
               await db.gemBid.update({ where: { id: known.id }, data: { ...fields, ...(verdict?.data ?? {}), ...(verdict?.below ? { status: "EXCLUDED", error: excludeNote } : {}) } });
               continue;
             }
-            // Same GeM bid already imported or ignored (e.g. under another internal id) must not reopen as To review.
+            // Same GeM bid already imported or ignored (Rejected) must not reopen as To review.
             const bidNumber = String(first(doc, "b_bid_number") ?? "");
-            if (bidNumber) {
-              const handled = await db.gemBid.findFirst({ where: { bidNumber, status: { in: ["IMPORTED", "IGNORED"] } } });
+            const handledOr = [
+              ...(bidNumber ? [{ bidNumber }] : []),
+              ...(title.trim() ? [{ title: title.slice(0, 2000) }] : []),
+            ];
+            if (handledOr.length) {
+              const handled = await db.gemBid.findFirst({ where: { status: { in: ["IMPORTED", "IGNORED"] }, OR: handledOr } });
               if (handled) continue;
             }
             // Two keywords searched side by side can find the same bid; the second one simply skips it.

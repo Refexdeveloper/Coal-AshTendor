@@ -28,7 +28,7 @@ export default function RegisterPage() {
     const overdue = tender.relevanceOverdue || tender.tasks.some((task) => task.status === "OVERDUE");
     if (params.overdue === "yes" && !overdue) return false;
     if (!q) return true;
-    return [tender.recordId, tender.projectName, tender.clientName, tender.tenderRef, tender.externalTenderId, tender.location]
+    return [tender.recordId, tender.projectName, tender.clientName, tender.tenderRef, tender.externalTenderId, tender.location, tender.portalName, tender.source === "CRAWLER" ? "portal" : "manual"]
       .join(" ")
       .toLowerCase()
       .includes(q);
@@ -85,6 +85,7 @@ export default function RegisterPage() {
           <thead>
             <tr>
               <th>Tender</th>
+              <th>Portal / source</th>
               <th>Client</th>
               <th>Deadline</th>
               <th>Status</th>
@@ -132,6 +133,12 @@ export default function RegisterPage() {
                         {tender.location ? <div className="reg-meta">{tender.location}</div> : null}
                       </div>
                     </div>
+                  </td>
+                  <td>
+                    <div className="reg-client" title={tender.portalName || undefined}>
+                      {tender.portalName || "—"}
+                    </div>
+                    <div className="reg-meta">{tender.source === "CRAWLER" ? "From portal" : "Manually added"}</div>
                   </td>
                   <td>
                     <div className="reg-client" title={tender.clientName || undefined}>

@@ -65,15 +65,20 @@ export function CreateForm() {
     if (!hold) return;
     let cancelled = false;
     let timer = 0;
+    const started = Date.now();
     const look = async () => {
       try {
         const data = await apiGet<OcrWatch>(`/tenders/${encodeURIComponent(hold)}`);
-        if (!stillReading(data)) {
+        if (!stillReading(data) || Date.now() - started > 100_000) {
           if (!cancelled) navigate(`/tenders/${hold}?tab=details&new=1`);
           return;
         }
       } catch {
-        // The file is saved. Keep the loading screen until the OCR response can be read.
+        // The file is saved. Keep trying briefly; open the tender if OCR stays stuck.
+        if (Date.now() - started > 100_000) {
+          if (!cancelled) navigate(`/tenders/${hold}?tab=details&new=1`);
+          return;
+        }
       }
       if (!cancelled) timer = window.setTimeout(() => void look(), 2000);
     };
@@ -135,8 +140,12 @@ export function CreateForm() {
             }}
           />
         </label>
+        <label className="manual-portal">
+          Portal <span className="muted">(this tender will be marked Manually added)</span>
+          <input name="portalName" placeholder="GeM, NIC, state portal…" />
+        </label>
         <details className="manual-details">
-          <summary>Add details yourself (optional)</summary>
+          <summary>Add more details yourself (optional)</summary>
           <p className="muted">Only needed if they are not printed on the notice. Fill these before choosing the file; anything you type wins over extraction.</p>
           <div className="form-grid">
             <label>
@@ -146,10 +155,6 @@ export function CreateForm() {
             <label>
               Client
               <input name="clientName" />
-            </label>
-            <label>
-              Portal
-              <input name="portalName" placeholder="GeM, NIC, state portal…" />
             </label>
             <label>
               Tender reference

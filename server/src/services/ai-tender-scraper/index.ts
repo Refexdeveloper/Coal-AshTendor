@@ -20,7 +20,9 @@ import { aiConfigured, classifyTitles, extractFromPage, type PageTender } from "
  */
 
 const BATCH = 120;
-const AT_ONCE = 3;
+/** Title batches and MANUAL page reads in parallel (Cloud Run has CPU always on now). */
+const AT_ONCE = 4;
+const PAGE_AT_ONCE = 3;
 const PAGE_TEXT_LIMIT = 40_000;
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
@@ -94,11 +96,15 @@ export function startAiTenderScraper(unmatched: UnmatchedRow[], options?: AiScra
 
 /** Runs the AI pass and waits for it (used by Search all sites so all ~147 websites are covered). */
 export function runAiTenderScraper(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Promise<AiScrapeSummary | null> {
-  if (!aiConfigured()) return Promise.resolve(null);
+  if (!aiConfigured()) {
+    console.warn("[ai-tender-scraper] skipped: aiConfigured() is false");
+    return Promise.resolve(null);
+  }
   if (running) return running as Promise<AiScrapeSummary | null>;
+  console.log(`[ai-tender-scraper] starting · unmatched titles ${unmatched.length} · recheck=${Boolean(options?.recheck)}`);
   running = scrape(unmatched, options)
     .then((summary) => {
-      console.log(`[ai-tender-scraper] ${JSON.stringify(summary)}`);
+      console.log(`[ai-tender-scraper] done ${JSON.stringify(summary)}`);
       return summary;
     })
     .catch((error) => {
@@ -130,12 +136,18 @@ async function knownKeys() {
     relevant: boolean;
   }[];
   const handled = new Set<string>();
+  const seenTitles = new Set<string>();
   for (const row of results) {
+    const title = normText(row.title);
+    if (title) seenTitles.add(title);
+    // Imported / ignored (Rejected) must never re-enter To review under a new AI or keyword key.
     if (row.status !== "IMPORTED" && row.status !== "IGNORED") continue;
     if (row.portalTenderId) handled.add(`id:${normId(row.portalTenderId)}`);
     if (row.refNo) handled.add(`ref:${normId(row.refNo)}`);
-    const title = normText(row.title);
-    if (title) handled.add(`title:${title}|${normText(row.organisation)}`);
+    if (title) {
+      handled.add(`title:${title}|${normText(row.organisation)}`);
+      handled.add(`title:${title}`);
+    }
   }
   return {
     results: new Set(results.map((row) => row.tenderKey)),
@@ -144,6 +156,7 @@ async function knownKeys() {
     /** Whether the last AI read of this key found anything (false ⇒ allow re-read after code upgrades). */
     relevant: new Map(checked.map((row) => [row.tenderKey, row.relevant])),
     handled,
+    seenTitles,
   };
 }
 
@@ -155,7 +168,9 @@ function alreadyHandled(
   if (row.tenderId && handled.has(`id:${normId(row.tenderId)}`)) return true;
   if (row.refNo && handled.has(`ref:${normId(row.refNo)}`)) return true;
   const title = normText(row.title || "");
-  return Boolean(title && handled.has(`title:${title}|${normText(row.organisation || "")}`));
+  if (!title) return false;
+  if (handled.has(`title:${title}|${normText(row.organisation || "")}`)) return true;
+  return handled.has(`title:${title}`);
 }
 
 async function remember(tenderKey: string, relevant: boolean, line = "", reason = "") {
@@ -163,11 +178,11 @@ async function remember(tenderKey: string, relevant: boolean, line = "", reason 
   await db.aiCheckedTender.upsert({ where: { tenderKey }, create: { tenderKey: tenderKey.slice(0, 250), ...data }, update: data }).catch(() => undefined);
 }
 
-async function inBatches<T>(items: T[], size: number, work: (batch: T[]) => Promise<void>) {
+async function inBatches<T>(items: T[], size: number, work: (batch: T[]) => Promise<void>, workers = AT_ONCE) {
   const batches: T[][] = [];
   for (let at = 0; at < items.length; at += size) batches.push(items.slice(at, at + size));
   await Promise.all(
-    Array.from({ length: Math.min(AT_ONCE, batches.length) }, async () => {
+    Array.from({ length: Math.min(workers, batches.length) }, async () => {
       while (batches.length) await work(batches.shift()!);
     }),
   );
@@ -186,6 +201,8 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
   const todo = unmatched.filter((row) => {
     if (seen.has(row.key) || known.results.has(row.key) || known.checked.has(row.key)) return false;
     if (alreadyHandled(known.handled, { tenderId: row.tenderId, refNo: row.refNo, title: row.title, organisation: row.organisation })) return false;
+    const title = normText(row.title);
+    if (title && known.seenTitles.has(title)) return false;
     seen.add(row.key);
     return !row.closingAt || row.closingAt.getTime() >= Date.now();
   });
@@ -228,7 +245,12 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
       known.results.add(row.key);
       if (row.tenderId) known.handled.add(`id:${normId(row.tenderId)}`);
       if (row.refNo) known.handled.add(`ref:${normId(row.refNo)}`);
-      known.handled.add(`title:${normText(row.title)}|${normText(row.organisation)}`);
+      const createdTitle = normText(row.title);
+      if (createdTitle) {
+        known.handled.add(`title:${createdTitle}|${normText(row.organisation)}`);
+        known.handled.add(`title:${createdTitle}`);
+        known.seenTitles.add(createdTitle);
+      }
       summary.titlesAdded += 1;
       fresh.push({ source: row.siteName, number: row.tenderId, title: row.title, organisation: row.organisation, keyword: keywordOf(verdict.reason), closes: when(row.closingAt) });
     }
@@ -243,7 +265,11 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
   ).filter((site) => /^https?:\/\//.test(site.url));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   let manualDone = 0;
-  await inBatches(manual, 1, async ([site]) => {
+  console.log(`[ai-tender-scraper] MANUAL pages to read: ${manual.length}`);
+  await inBatches(
+    manual,
+    1,
+    async ([site]) => {
     summary.pagesTried += 1;
     let siteStatus: "SUCCESS" | "PARTIAL" | "FAILED" = "SUCCESS";
     let siteError = "";
@@ -268,18 +294,23 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
       const digest = sha(text);
       const prevDigest = known.checked.get(pageKey);
       const prevRelevant = known.relevant.get(pageKey);
-      // Skip only when the page is unchanged AND the last AI read already found hits — empty past reads are re-tried
-      // (so live picks up fixes like keeping tenders with no closing date). Search-all can force recheck.
+      // Search-all always rechecks. Otherwise skip only when unchanged AND last read already found hits.
       if (!options?.recheck && prevDigest === digest && prevRelevant === true) return;
-      let found: PageTender[];
-      try {
-        found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
-      } catch (error) {
-        summary.errors += 1;
-        siteStatus = "FAILED";
-        siteError = error instanceof Error ? error.message : String(error);
-        console.error(`[ai-tender-scraper] ${site.host} page failed`, siteError);
-        return;
+      let found: PageTender[] = [];
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
+          break;
+        } catch (error) {
+          siteError = error instanceof Error ? error.message : String(error);
+          if (attempt >= 3) {
+            summary.errors += 1;
+            siteStatus = "FAILED";
+            console.error(`[ai-tender-scraper] ${site.host} page failed`, siteError);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+        }
       }
       summary.pagesRead += 1;
       await remember(pageKey, found.length > 0, "", digest);
@@ -290,6 +321,8 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
         if (known.results.has(key)) continue;
         const organisation = site.name.split(" / ").find((part) => !/^[\w-]+(\.[\w-]+)+$/.test(part.trim()))?.trim() ?? site.host;
         if (alreadyHandled(known.handled, { refNo: tender.refNo, title: tender.title, organisation })) continue;
+        const pageTitle = normText(tender.title);
+        if (pageTitle && known.seenTitles.has(pageTitle)) continue;
         const closingAt = dateOf(tender.closing, true);
         // Keep tenders with no closing date (Value/date not given); only drop when the date is known and past.
         if (closingAt && closingAt.getTime() < Date.now()) continue;
@@ -330,7 +363,11 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
         if (!created) continue;
         known.results.add(key);
         if (tender.refNo) known.handled.add(`ref:${normId(tender.refNo)}`);
-        known.handled.add(`title:${normText(tender.title)}|${normText(organisation)}`);
+        if (pageTitle) {
+          known.handled.add(`title:${pageTitle}|${normText(organisation)}`);
+          known.handled.add(`title:${pageTitle}`);
+          known.seenTitles.add(pageTitle);
+        }
         if (below) continue;
         siteMatched += 1;
         summary.pagesAdded += 1;
@@ -359,7 +396,9 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
       manualDone += 1;
       options?.onSite?.({ host: site.host, name: site.name, done: manualDone, total: manual.length });
     }
-  });
+  },
+    PAGE_AT_ONCE,
+  );
 
   if (fresh.length) await mailNewSearchTenders(fresh).catch(() => undefined);
   return summary;

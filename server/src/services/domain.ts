@@ -594,14 +594,103 @@ export async function createTender(
       failed: item.extracted.failed,
     });
   }
-  // The upload response returns now. The OCR POST keeps running, and the page stops loading when that response is stored.
-  void finishExtraction(tender.id, recordId, actor, input.source, stored, input.businessLine).catch(async (error) => {
+  // No documents → finish the workflow now (nothing for Unfyd). With files, OCR runs in the background.
+  const failOcr = async (error: unknown) => {
     console.error("OCR did not finish", error);
     const message = error instanceof Error ? error.message : "OCR request failed.";
     await db.tenderDocument.updateMany({ where: { tenderId: tender.id, ocrJson: "PENDING" }, data: { ocrJson: message } }).catch(() => undefined);
     await db.tender.updateMany({ where: { id: tender.id, ocrStatus: "PROCESSING" }, data: { ocrStatus: "FAILED", overallStatus: "DATA_VALIDATION_REQUIRED" } }).catch(() => undefined);
-  });
+  };
+  if (!stored.length) {
+    try {
+      await finishExtraction(tender.id, recordId, actor, input.source, stored, input.businessLine);
+    } catch (error) {
+      await failOcr(error);
+    }
+  } else {
+    void finishExtraction(tender.id, recordId, actor, input.source, stored, input.businessLine).catch(failOcr);
+  }
   return { duplicate: false as const, tenderId: tender.id, recordId };
+}
+
+/** If Unfyd never answered, open the tender for review from local text so the wait screen cannot hang forever. */
+export async function releaseStuckOcr(tenderId: string, actor?: Actor | null) {
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) return false;
+  const pendingDocs = await db.tenderDocument.findMany({ where: { tenderId, ocrJson: "PENDING" } });
+  const stuck =
+    tender.ocrStatus === "PROCESSING" ||
+    tender.overallStatus === "OCR_PROCESSING" ||
+    pendingDocs.length > 0;
+  if (!stuck) return false;
+  const pendingAge = pendingDocs.length
+    ? Math.max(...pendingDocs.map((doc) => new Date((doc as { uploadedAt?: Date }).uploadedAt ?? tender.updatedAt).getTime()))
+    : new Date(tender.updatedAt).getTime();
+  if (Date.now() - pendingAge < 100_000) return false; // give the live OCR POST ~90s first
+  const who =
+    actor ??
+    ((await db.user.findFirst({ where: { id: tender.createdById } })) as Actor | null) ??
+    ((await db.user.findFirst({ where: { role: "ADMIN", active: true } })) as Actor | null);
+  if (!who) return false;
+
+  for (const doc of pendingDocs) {
+    await db.tenderDocument
+      .update({
+        where: { id: doc.id },
+        data: { ocrJson: "OCR did not return in time. Fields were filled from the local text extract where possible." },
+      })
+      .catch(() => undefined);
+  }
+
+  const docs = (await db.tenderDocument.findMany({ where: { tenderId } })) as {
+    id: string;
+    textExtract?: string | null;
+  }[];
+  const pages: PageText[] = [];
+  for (const doc of docs) {
+    String(doc.textExtract ?? "")
+      .split("\n\f")
+      .filter((text) => text.trim())
+      .forEach((text, index) => pages.push({ documentId: doc.id, page: index + 1, text }));
+  }
+  try {
+    if (pages.length) await applyExtraction(tenderId, pages, who);
+  } catch (error) {
+    console.error(error);
+  }
+  await refreshMaster(tenderId, who).catch(() => undefined);
+
+  const calendar = await getCalendar();
+  const listed = await ownersFor("DATA_VALIDATION", tender, "COORDINATOR");
+  const validationOwners = [...new Set([tender.createdById, ...listed].filter(Boolean))];
+  if (!validationOwners.length) {
+    await db.tender.update({
+      where: { id: tenderId },
+      data: { overallStatus: "DATA_VALIDATION_REQUIRED", ocrStatus: "FAILED" },
+    });
+    return true;
+  }
+  const validationPlan = await plannedDue("DATA_VALIDATION", calendar);
+  await db.$transaction(async (tx) => {
+    await tx.tender.update({
+      where: { id: tenderId },
+      data: { overallStatus: "DATA_VALIDATION_REQUIRED", ocrStatus: "FAILED" },
+    });
+    const openValidation = await tx.workflowTask.findFirst({
+      where: { tenderId, stage: "DATA_VALIDATION", status: { in: WORKABLE } },
+    });
+    if (!openValidation) {
+      await createTask(tx, {
+        tenderId,
+        branch: "MAIN",
+        stage: "DATA_VALIDATION",
+        title: "Review extracted tender data",
+        assigneeIds: validationOwners,
+        ...validationPlan,
+      });
+    }
+  });
+  return true;
 }
 
 /** Posts the stored file to OCR, saves that response, then opens the review step. */

@@ -16,6 +16,5 @@ No duplicates, no re-adding
   A company page is read again only when its text changes.
 - Exclude words and closed tenders are skipped.
 
-Setup: OpenAI key is set manually in `ai.ts` (not from env), so live and local both run without Cloud Run env vars.
-Optional emergency stop: `AI_TENDER_SCRAPER=off`.
+Setup: OpenAI key is set manually in `ai.ts` (not from env). Live Cloud Run needs `--no-cpu-throttling` so background AI work keeps CPU after Re-run search returns.
 Files: `ai.ts` (the two OpenAI calls), `index.ts` (the pass).

@@ -14,11 +14,10 @@ const OPENAI_API_KEY =
 export const AI_MODEL = "gpt-4o-mini";
 
 let client: OpenAI | null = null;
-const api = () => (client ??= new OpenAI({ apiKey: OPENAI_API_KEY }));
+const api = () => (client ??= new OpenAI({ apiKey: OPENAI_API_KEY, timeout: 120_000, maxRetries: 2 }));
 
-/** Always on (key is in this file). Emergency stop only: AI_TENDER_SCRAPER=off. */
-export const aiConfigured = () => !/^(0|false|off|no)$/i.test(process.env.AI_TENDER_SCRAPER || "");
-
+/** Always on — key is hardcoded above; no env switch can turn the live AI search off. */
+export const aiConfigured = () => true;
 const BUSINESS = `You screen Indian public and private tender listings for Refex Industries' Coal & Ash business.
 Relevant work (say "Ash"): fly ash / bottom ash / pond ash lifting, loading, transportation, disposal, utilisation or sale;
 ash pond / ash dyke work, ash handling, ash evacuation, ash mound, ash for road or mine filling.

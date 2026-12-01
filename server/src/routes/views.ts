@@ -2,7 +2,7 @@ import { Router } from "express";
 import { ssoStatus } from "../services/refexone";
 import { directoryConfigured, lastSync, syncSchedule } from "../services/refexone-directory";
 import type { Calendar } from "../utils/calendar";
-import { canEditFields, getCalendar, kickAutomation, readinessChecklist } from "../services/domain";
+import { canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr } from "../services/domain";
 import { WORKABLE } from "../utils/labels";
 import { loadReports } from "../services/metrics";
 import { db } from "../db";
@@ -497,6 +497,7 @@ views.get("/guarantees/:id", async (req, res) => {
 views.get("/tenders/:id", async (req, res) => {
   const actor = req.actor!;
   await kickAutomation();
+  await releaseStuckOcr(req.params.id, actor).catch(() => undefined);
   const tender = await db.tender.findUnique({
     where: { id: req.params.id },
     include: {

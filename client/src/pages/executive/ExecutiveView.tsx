@@ -771,7 +771,15 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
                         <span className="tc-ref" title={`Tender reference · record ${tender.recordId}`}>
                           {tenderRef(tender) || tender.recordId}
                         </span>
-                        {tender.portalName ? <span className="tc-portal">{tender.portalName.replace(/\s*\(.*\)$/, "")}</span> : null}
+                        {tender.source === "CRAWLER" ? (
+                          <span className="tc-portal" title={tender.portalName || "Portal"}>
+                            From portal{tender.portalName ? ` · ${tender.portalName.replace(/\s*\(.*\)$/, "")}` : ""}
+                          </span>
+                        ) : (
+                          <span className="tc-portal tc-manual" title={tender.portalName || "Manual upload"}>
+                            Manually added{tender.portalName ? ` · ${tender.portalName}` : ""}
+                          </span>
+                        )}
                         <span className={`dk-pill ${tone}`}>{label}</span>
                       </span>
                       <span className="tc-title" title={tender.projectName}>
