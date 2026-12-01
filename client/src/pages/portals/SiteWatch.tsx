@@ -519,7 +519,7 @@ function TenderDetailPanel({ item, site }: { item: SiteTender; site: WatchSite |
     ["Estimated value", valueText(item.tenderValue)],
     ["Reference", item.refNo || item.portalTenderId || "—"],
     ["Closes", item.closingAt ? formatWhen(item.closingAt, "Asia/Kolkata") : "—"],
-    ["Source site", site ? `${siteName(site.name)} (${site.host})` : "—"],
+    ["Source site", site ? `${short(site.name)} (${site.host})` : "—"],
   ];
 
   return (
