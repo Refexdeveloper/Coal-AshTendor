@@ -106,13 +106,21 @@ views.get("/register", async (req, res) => {
   res.json({ tenders: visible ? tenders.filter((tender) => visible.has(tender.id)) : tenders, users: users.map(publicUser), calendar: calendarJson(calendar) });
 });
 
-/** Person-wise daily usage: who used the app on the day, and each person's tender tasks. Same page for every login. */
+/** Person-wise daily usage: who used the app on the day, and each person's tender tasks. */
 views.get("/reports/users", async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).json({ error: "User report is not available on a Sales Team login." });
+    return;
+  }
   const { userReport } = await import("../services/user-activity");
   res.json(await userReport(typeof req.query.day === "string" ? req.query.day : undefined));
 });
 
-views.get("/reports", async (_req, res) => {
+views.get("/reports", async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).json({ error: "Reports are not available on a Sales Team login." });
+    return;
+  }
   const { format: _format, ...report } = await loadReports();
   res.json(report);
 });
@@ -301,7 +309,11 @@ views.get("/site-tenders/:id/documents/:token/:index", async (req, res) => {
   }
 });
 
-views.get("/portals", async (_req, res) => {
+views.get("/portals", async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).json({ error: "Portals are not available on a Sales Team login." });
+    return;
+  }
   const { clearStaleRuns, gemPortal, gemProgress, gemRunning } = await import("../services/gem");
   await clearStaleRuns().catch(() => undefined);
   const gem = await gemPortal();

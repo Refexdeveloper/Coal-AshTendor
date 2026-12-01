@@ -69,6 +69,13 @@ const TABS = [
   ["history", "History"],
 ] as const;
 
+/** Sales Team: only their input, tender facts and uploads — no workflow chart, task overview or approval history. */
+const SALES_TABS = [
+  ["work", "Sales input"],
+  ["details", "Tender details"],
+  ["documents", "Documents"],
+] as const;
+
 /** The Group CEO reads the tender rather than works it: a brief, the stage-by-stage history and the files. */
 const CEO_TABS = [
   ["brief", "Executive brief"],
@@ -222,8 +229,9 @@ export default function TenderPage() {
   const { tender, users, fieldEditor } = data;
   const calendar = toCalendar(data.calendar);
   const ceo = actor.role === "GROUP_CEO";
+  const salesLogin = actor.role === "SALES";
   const canSendBack = ["ADMIN", "COORDINATOR", "REVIEWER", "DEPT_HEAD", "GROUP_CEO"].includes(actor.role);
-  const tabs: readonly (readonly [string, string])[] = ceo ? CEO_TABS : TABS;
+  const tabs: readonly (readonly [string, string])[] = salesLogin ? SALES_TABS : ceo ? CEO_TABS : TABS;
   const tab = tabs.find(([key]) => key === query.tab)?.[0] ?? tabs[0][0];
   const names = new Map(users.map((user) => [user.id, user.name]));
   const now = new Date();
@@ -324,8 +332,10 @@ export default function TenderPage() {
         preparationStatus: tender.emd.preparationStatus,
       }
     : null;
+  const salesTasks = openTasks.filter((task) => task.mine && task.stage === "SALES_INPUT");
   const tabBadge: Record<string, number> = {
     overview: openTasks.length,
+    work: salesTasks.length,
     details: attention,
     documents: tender.documents.length,
     stages: tender.approvals.length,
@@ -437,30 +447,33 @@ export default function TenderPage() {
         </div>
       ) : null}
 
-      <section className="panel track-panel journey-panel">
-        <StageTrack tender={tender} users={users} plan={data.plan} timeZone={tz} gem={gem} />
-      </section>
-      <GemResults tenderId={tender.id} onSummary={setGem} onlyPublished />
-
-      <section className="facts">
-        {[
-          { icon: "₹", tone: "coal", label: "Estimated value", value: inr(tender.estimatedValue), extra: tender.bidOpeningAt ? `Opens ${formatWhen(tender.bidOpeningAt, tz)}` : null },
-          { icon: "∑", tone: "ember", label: "Final costing", value: inr(tender.finalCostingValue), extra: <Status map={APPROVAL} value={tender.approvalStatus} /> },
-          { icon: "⛨", tone: "green", label: "EMD Value", value: inr(parseInr(fieldText("emd_fee")) ?? tender.emdExposure), extra: <Status map={EMD} value={tender.emdStatus} /> },
-          { icon: "✎", tone: "blue", label: "Open tasks", value: String(openTasks.length), extra: mineCount ? <span className="pill info">{mineCount} for you</span> : <span className="muted">none for you</span> },
-        ].map((fact, index) => (
-          <article key={fact.label} className={`fact ${fact.tone}`} style={{ "--i": index } as CSSProperties}>
-            <span className="fact-icon" aria-hidden>
-              {fact.icon}
-            </span>
-            <div>
-              <span className="fact-label">{fact.label}</span>
-              <b>{fact.value}</b>
-              <span className="fact-extra">{fact.extra}</span>
-            </div>
-          </article>
-        ))}
-      </section>
+      {!salesLogin ? (
+        <>
+          <section className="panel track-panel journey-panel">
+            <StageTrack tender={tender} users={users} plan={data.plan} timeZone={tz} gem={gem} />
+          </section>
+          <GemResults tenderId={tender.id} onSummary={setGem} onlyPublished />
+          <section className="facts">
+            {[
+              { icon: "₹", tone: "coal", label: "Estimated value", value: inr(tender.estimatedValue), extra: tender.bidOpeningAt ? `Opens ${formatWhen(tender.bidOpeningAt, tz)}` : null },
+              { icon: "∑", tone: "ember", label: "Final costing", value: inr(tender.finalCostingValue), extra: <Status map={APPROVAL} value={tender.approvalStatus} /> },
+              { icon: "⛨", tone: "green", label: "EMD Value", value: inr(parseInr(fieldText("emd_fee")) ?? tender.emdExposure), extra: <Status map={EMD} value={tender.emdStatus} /> },
+              { icon: "✎", tone: "blue", label: "Open tasks", value: String(openTasks.length), extra: mineCount ? <span className="pill info">{mineCount} for you</span> : <span className="muted">none for you</span> },
+            ].map((fact, index) => (
+              <article key={fact.label} className={`fact ${fact.tone}`} style={{ "--i": index } as CSSProperties}>
+                <span className="fact-icon" aria-hidden>
+                  {fact.icon}
+                </span>
+                <div>
+                  <span className="fact-label">{fact.label}</span>
+                  <b>{fact.value}</b>
+                  <span className="fact-extra">{fact.extra}</span>
+                </div>
+              </article>
+            ))}
+          </section>
+        </>
+      ) : null}
 
       <nav className="tabs" aria-label="Tender sections">
         {tabs.map(([key, label]) => (
@@ -472,8 +485,34 @@ export default function TenderPage() {
       </nav>
 
       <div key={tab} className="tab-body">
+      {tab === "work" ? (
+        <div className="stack sales-work">
+          <section className="panel">
+            <header className="panel-head">
+              <div>
+                <h2>Sales costing input</h2>
+                <p className="muted">Add your commercial inputs and upload the sales sheet. Workflow, EMD and approval history are hidden on Sales Team logins.</p>
+              </div>
+            </header>
+            <TaskCards
+              tenderId={tender.id}
+              tasks={salesTasks}
+              bgRequiresBoth={data.bgRequiresBoth}
+              canAuthorize={false}
+              canSendBack={false}
+              canAssign={false}
+              users={users}
+              ctx={ctx}
+              emd={null}
+            />
+          </section>
+          <aside className="panel">
+            <UploadForm tenderId={tender.id} salesSheet />
+          </aside>
+        </div>
+      ) : null}
       {tab === "brief" ? <ExecutiveBrief tender={tender} users={users} calendar={calendar} /> : null}
-      {tab === "stages" ? (
+      {tab === "stages" && !salesLogin ? (
         <div className="stack">
           {canSendBack && openTasks.length ? (
             <TaskCards tenderId={tender.id} tasks={openTasks} bgRequiresBoth={data.bgRequiresBoth} canAuthorize={false} canSendBack canAssign={canSendBack} users={users} ctx={ctx} emd={emdDraft} />
@@ -481,7 +520,7 @@ export default function TenderPage() {
           <StageHistory tender={tender} users={users} calendar={calendar} plan={data.plan} />
         </div>
       ) : null}
-      {tab === "overview" ? (
+      {tab === "overview" && !salesLogin ? (
         <div className="stack">
         <div className="overview">
           <div className="stack">
@@ -698,12 +737,16 @@ export default function TenderPage() {
               <section className="panel">
                 <UploadForm tenderId={tender.id} />
               </section>
+            ) : salesLogin && tender.salesOwnerId === actor.id ? (
+              <section className="panel">
+                <UploadForm tenderId={tender.id} salesSheet />
+              </section>
             ) : null}
           </aside>
         </div>
       ) : null}
 
-      {tab === "costing" ? (
+      {tab === "costing" && !salesLogin ? (
         <div className="split-2">
           <section className="panel">
             <h2>Costing versions</h2>
@@ -765,7 +808,7 @@ export default function TenderPage() {
         </div>
       ) : null}
 
-      {tab === "emd" ? (
+      {tab === "emd" && !salesLogin ? (
         <div className="stack">
           <TaskCards
             tenderId={tender.id}
@@ -865,7 +908,7 @@ export default function TenderPage() {
         </div>
       ) : null}
 
-      {tab === "history" ? (
+      {tab === "history" && !salesLogin ? (
         <div className="stack">
           <section className="panel">
             <h2>Where it is now</h2>

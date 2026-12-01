@@ -494,26 +494,38 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
           <PeriodPicker value={filter.period || "all"} onChange={(key) => setFilter("period", key)} earliest={earliest} compact align="right" />
         </div>
         <nav className="line-switch-wrap" aria-label="Tender category">
-          <div className="isb-switch line-switch">
+          <div className="isb-switch line-switch line-family-toggle">
             <button type="button" className={filter.line ? "" : "is-on"} onClick={() => setFilter("line", "")}>
               All
               <small>{everyTender.length}</small>
             </button>
+            {LINE_FAMILIES.map((family) => {
+              const familyCount = everyTender.filter((tender) => matchesLineFilter(tender, family.key)).length;
+              const familyOn = filter.line === family.key || family.lines.some((item) => item.key === filter.line);
+              return (
+                <button
+                  key={family.key}
+                  type="button"
+                  className={`line-family-head ${family.key}${familyOn ? " is-on" : ""}`}
+                  onClick={() => setFilter("line", family.key)}
+                  aria-label={`All ${family.label} tenders`}
+                  aria-expanded={familyOn}
+                >
+                  {family.label}
+                  <small>{familyCount}</small>
+                </button>
+              );
+            })}
           </div>
           {LINE_FAMILIES.map((family) => {
-            const familyCount = everyTender.filter((tender) => matchesLineFilter(tender, family.key)).length;
-            const familyOn = filter.line === family.key || family.lines.some((item) => item.key === filter.line);
+            const open = filter.line === family.key || family.lines.some((item) => item.key === filter.line);
+            if (!open) return null;
             return (
-              <div key={family.key} className={`line-family ${family.key}${familyOn ? " is-active" : ""}`}>
+              <div key={`${family.key}-subs`} className={`line-subcats ${family.key}`} role="group" aria-label={`${family.label} subcategories`}>
                 <div className="isb-switch line-switch">
-                  <button
-                    type="button"
-                    className={`line-family-head ${filter.line === family.key ? "is-on" : ""}`}
-                    onClick={() => setFilter("line", family.key)}
-                    aria-label={`All ${family.label} tenders`}
-                  >
-                    {family.label}
-                    <small>{familyCount}</small>
+                  <button type="button" className={filter.line === family.key ? "is-on" : ""} onClick={() => setFilter("line", family.key)}>
+                    All {family.label}
+                    <small>{everyTender.filter((tender) => matchesLineFilter(tender, family.key)).length}</small>
                   </button>
                   {family.lines.map((item) => (
                     <button

@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AdminPage from "@client/pages/admin/Admin";
 import LoginPage, { AdminLoginPage } from "@client/pages/Login";
 import AppLayout from "@client/layout/AppLayout";
-import { canSeeBondBoards } from "@client/layout/navConfig";
+import { canSeeBondBoards, canSeeSalesExtras } from "@client/layout/navConfig";
 import { useActor } from "@client/api/session";
 import NewTenderPage from "@client/pages/tenders/NewTender";
 import NotificationsPage from "@client/pages/Notifications";
@@ -22,10 +22,10 @@ import BondDetailPage from "@client/pages/bonds/BondDetail";
 import GuaranteesPage from "@client/pages/guarantees/Guarantees";
 import GuaranteeDetailPage from "@client/pages/guarantees/GuaranteeDetail";
 
-/** Blocks Sales Team from EMD / ISB / BG register routes. */
-function BondRoute({ children }: { children: ReactNode }) {
+/** Blocks Sales Team from restricted routes. */
+function RoleGate({ allow, children }: { allow: (role: string) => boolean; children: ReactNode }) {
   const user = useActor();
-  if (!canSeeBondBoards(user.role)) return <Navigate to="/" replace />;
+  if (!allow(user.role)) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -42,16 +42,16 @@ export default function App() {
         <Route path="register" element={<RegisterPage />} />
         <Route path="tenders/new" element={<NewTenderPage />} />
         <Route path="tenders/:id" element={<TenderPage />} />
-        <Route path="bonds" element={<BondRoute><BondsPage /></BondRoute>} />
-        <Route path="bonds/:id" element={<BondRoute><BondDetailPage /></BondRoute>} />
-        <Route path="guarantees" element={<BondRoute><GuaranteesPage /></BondRoute>} />
-        <Route path="guarantees/:id" element={<BondRoute><GuaranteeDetailPage /></BondRoute>} />
-        <Route path="reports" element={<ReportsPage />} />
-        <Route path="reports/users" element={<UserReportPage />} />
+        <Route path="bonds" element={<RoleGate allow={canSeeBondBoards}><BondsPage /></RoleGate>} />
+        <Route path="bonds/:id" element={<RoleGate allow={canSeeBondBoards}><BondDetailPage /></RoleGate>} />
+        <Route path="guarantees" element={<RoleGate allow={canSeeBondBoards}><GuaranteesPage /></RoleGate>} />
+        <Route path="guarantees/:id" element={<RoleGate allow={canSeeBondBoards}><GuaranteeDetailPage /></RoleGate>} />
+        <Route path="reports" element={<RoleGate allow={canSeeSalesExtras}><ReportsPage /></RoleGate>} />
+        <Route path="reports/users" element={<RoleGate allow={canSeeSalesExtras}><UserReportPage /></RoleGate>} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="email-logs" element={<EmailLogsPage />} />
         <Route path="whatsapp-logs" element={<WhatsAppLogsPage />} />
-        <Route path="portals" element={<PortalsPage />} />
+        <Route path="portals" element={<RoleGate allow={canSeeSalesExtras}><PortalsPage /></RoleGate>} />
         <Route path="admin" element={<AdminPage />} />
         <Route path="*" element={<p className="panel">That page does not exist.</p>} />
       </Route>

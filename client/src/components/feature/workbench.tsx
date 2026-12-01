@@ -645,19 +645,27 @@ function OutcomeForm({ tenderId }: { tenderId: string }) {
   );
 }
 
-export function UploadForm({ tenderId }: { tenderId: string }) {
+export function UploadForm({ tenderId, salesSheet = false }: { tenderId: string; salesSheet?: boolean }) {
   return (
     <BoundForm>
-      <h3 className="wide">Add documents</h3>
-      <p className="muted wide">A corrigendum is read again; changed values are flagged as conflicts and a deadline change notifies the team.</p>
+      <h3 className="wide">{salesSheet ? "Upload sales sheet" : "Add documents"}</h3>
+      <p className="muted wide">
+        {salesSheet
+          ? "Excel, PDF, a scan or a text file. Stored on this tender for costing."
+          : "A corrigendum is read again; changed values are flagged as conflicts and a deadline change notifies the team."}
+      </p>
       <input type="hidden" name="tenderId" value={tenderId} />
-      <label>
-        Type
-        <select name="docType" defaultValue="SUPPORTING">
-          <option value="SUPPORTING">Supporting</option>
-          <option value="NOTICE">Notice / corrigendum</option>
-        </select>
-      </label>
+      {salesSheet ? (
+        <input type="hidden" name="docType" value="COSTING_SALES" />
+      ) : (
+        <label>
+          Type
+          <select name="docType" defaultValue="SUPPORTING">
+            <option value="SUPPORTING">Supporting</option>
+            <option value="NOTICE">Notice / corrigendum</option>
+          </select>
+        </label>
+      )}
       <FilePick name="files" label="Choose files" multiple required />
       <Submit name="intent" value="add-docs" variant="ghost">
         Upload

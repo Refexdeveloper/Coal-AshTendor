@@ -2158,7 +2158,11 @@ export async function addDocuments(
   if (!files.length) throw new WorkflowError("Choose a file to upload.");
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender) throw new WorkflowError("Tender not found.");
-  if (!canEdit(actor) && actor.id !== tender.createdById) throw new WorkflowError("You cannot add documents to this tender.");
+  const salesOwner = actor.role === "SALES" && tender.salesOwnerId === actor.id;
+  if (!canEdit(actor) && actor.id !== tender.createdById && !salesOwner) throw new WorkflowError("You cannot add documents to this tender.");
+  if (salesOwner && docType !== "COSTING_SALES" && docType !== "SUPPORTING") {
+    throw new WorkflowError("Sales Team can only upload a sales costing sheet or supporting file.");
+  }
   for (const file of files) {
     if (file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError(`${file.name} is larger than 20 MB.`);
     if (!allowedUpload(file.name, file.type)) throw new WorkflowError(`${file.name} must be a PDF, an Excel file, a text file, or an image.`);

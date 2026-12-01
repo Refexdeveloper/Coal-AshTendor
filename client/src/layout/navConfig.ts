@@ -1,9 +1,9 @@
 /** The side menu most logins see, including Portals. */
 const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/reports", "/notifications", "/portals"];
-/** EMD / ISB / BG register menus — hidden from Sales Team. */
-const BOND_MENU = ["/bonds", "/guarantees"];
-/** Sales Team: tender work only — no EMD board, ISB bonds, or bank guarantees. */
-const SALES_MENU = CEO_MENU.filter((href) => !BOND_MENU.includes(href));
+/** Menus Sales Team must not see: EMD/ISB/BG, reports, user report, portals. */
+const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/reports", "/portals"];
+/** Sales Team: pipeline, worklist, register, notifications only. */
+const SALES_MENU = CEO_MENU.filter((href) => !SALES_HIDDEN.includes(href));
 /** Extra menus only the administrator login sees. */
 const ADMIN_MENU = ["/email-logs", "/whatsapp-logs", "/admin"];
 
@@ -29,6 +29,11 @@ export function navFor(role: string) {
 
 /** Sales Team must not open EMD, ISB or BG registers. */
 export function canSeeBondBoards(role: string) {
+  return role !== "SALES";
+}
+
+/** Sales Team must not open Reports, User report, or Portals. */
+export function canSeeSalesExtras(role: string) {
   return role !== "SALES";
 }
 
