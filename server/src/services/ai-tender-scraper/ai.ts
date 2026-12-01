@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import OpenAI from "openai";
 
 /**
@@ -6,19 +8,26 @@ import OpenAI from "openai";
  *  - extractFromPage: the open coal / ash tenders on a company tender page that has no list the code can read.
  * Both answer as JSON that follows a strict schema, so nothing is parsed out of free text.
  *
- * OpenAI key is set in code (no .env) so local and Cloud Run both run the AI pass after deploy.
+ * The OpenAI key comes from OPENAI_API_KEY: on Cloud Run from the Cloud Build trigger variable _OPENAI_API_KEY
+ * (see cloudbuild.yaml); locally from this folder's git-ignored .env. Never write the key in code: a key pushed to GitHub
+ * is switched off by OpenAI.
  */
+const folderEnv = path.join(__dirname, ".env");
+if (existsSync(folderEnv)) {
+  for (const line of readFileSync(folderEnv, "utf8").split("\n")) {
+    const match = line.match(/^\s*([A-Z_]+)\s*=(.*)$/);
+    if (match && !process.env[match[1]]) process.env[match[1]] = match[2].trim().replace(/^["']|["']$/g, "");
+  }
+}
 
-export const AI_MODEL = "gpt-4o-mini";
-
-const OPENAI_API_KEY =
-  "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";
+export const AI_MODEL = process.env.AI_TENDER_MODEL || "gpt-4o-mini";
+const key = () => (process.env.OPENAI_API_KEY || "").trim();
 
 let client: OpenAI | null = null;
-const api = () => (client ??= new OpenAI({ apiKey: OPENAI_API_KEY }));
+const api = () => (client ??= new OpenAI({ apiKey: key() }));
 
-/** True when the in-code OpenAI key is present. */
-export const aiConfigured = () => Boolean(OPENAI_API_KEY);
+/** True when OPENAI_API_KEY is set and the scraper is not switched off (AI_TENDER_SCRAPER=off). */
+export const aiConfigured = () => Boolean(key()) && !/^(0|false|off|no)$/i.test(process.env.AI_TENDER_SCRAPER || "");
 
 const BUSINESS = `You screen Indian public and private tender listings for Refex Industries' Coal & Ash business.
 Relevant work (say "Ash"): fly ash / bottom ash / pond ash lifting, loading, transportation, disposal, utilisation or sale;

@@ -11,6 +11,9 @@ substitutions:
   _RUNTIME_SA: coal-ash-run@master-diorama-489103-u2.iam.gserviceaccount.com
   _DB_NAME: coal_ash_tender
   _DB_USER: coal_ash_app
+  # OpenAI key for the AI tender search. Set it on the Cloud Build trigger (Substitution variables), never here:
+  # a key written in a GitHub file is switched off by OpenAI. Empty = AI search off.
+  _OPENAI_API_KEY: ""
 
 options:
   logging: CLOUD_LOGGING_ONLY
@@ -68,7 +71,7 @@ steps:
       - --max-instances=10
       - --timeout=900
       - --set-secrets=DB_PASSWORD=coal-ash-db-password:latest,SESSION_SECRET=coal-ash-session-secret:latest
-      - --set-env-vars=NODE_ENV=production,HOST=0.0.0.0,DB_NAME=${_DB_NAME},DB_USER=${_DB_USER},INSTANCE_CONNECTION_NAME=${_SQL_INSTANCE},STORAGE_BACKEND=gcs,GCS_BUCKET=${_DOCS_BUCKET},GCS_PREFIX=coal-ash-docs/,AUTO_DB_SETUP=true,AUTO_DB_SEED=true,DEMO_LOGIN_HINT=true
+      - --set-env-vars=NODE_ENV=production,HOST=0.0.0.0,DB_NAME=${_DB_NAME},DB_USER=${_DB_USER},INSTANCE_CONNECTION_NAME=${_SQL_INSTANCE},STORAGE_BACKEND=gcs,GCS_BUCKET=${_DOCS_BUCKET},GCS_PREFIX=coal-ash-docs/,AUTO_DB_SETUP=true,AUTO_DB_SEED=true,DEMO_LOGIN_HINT=true,OPENAI_API_KEY=${_OPENAI_API_KEY}
 
   # 5) Point public URLs at the live service (OCR + email links)
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
