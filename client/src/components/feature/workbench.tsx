@@ -206,7 +206,7 @@ export function TaskCards({
             </p>
           ) : null}
           {task.mine ? (
-            <TaskForm task={task} tenderId={tenderId} emd={emd} canAuthorize={canAuthorize} bgRequiresBoth={bgRequiresBoth} ctx={ctx} />
+            <TaskForm task={task} tenderId={tenderId} emd={emd} canAuthorize={canAuthorize} bgRequiresBoth={bgRequiresBoth} ctx={ctx} users={users} />
           ) : (
             <p className="muted">Waiting on {task.assignees}.</p>
           )}
@@ -303,6 +303,7 @@ function TaskForm({
   canAuthorize,
   bgRequiresBoth,
   ctx,
+  users,
 }: {
   task: WorkTask;
   tenderId: string;
@@ -310,6 +311,7 @@ function TaskForm({
   canAuthorize: boolean;
   bgRequiresBoth: boolean;
   ctx: TaskContext;
+  users: { id: string; name: string; role: string; active?: boolean }[];
 }) {
   if (task.stage === "DATA_VALIDATION") {
     return (
@@ -336,7 +338,10 @@ function TaskForm({
       </div>
     );
   }
-  if (task.stage === "RELEVANCE") return <RelevanceReview taskId={task.id} tenderId={tenderId} ctx={ctx} />;
+  if (task.stage === "RELEVANCE") {
+    const salesPeople = users.filter((user) => user.role === "SALES" && user.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
+    return <RelevanceReview taskId={task.id} tenderId={tenderId} ctx={ctx} salesPeople={salesPeople} />;
+  }
   if (task.stage === "DRAFT_COSTING" || task.stage === "SALES_INPUT" || task.stage === "FINAL_COSTING") {
     return (
       <BoundForm>

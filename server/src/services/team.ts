@@ -115,6 +115,8 @@ export type RoutingTender = {
   location?: string | null;
   clientName?: string | null;
   projectName?: string | null;
+  /** Set at relevance approval — Sales costing input goes only to this person. */
+  salesOwnerId?: string | null;
   fields?: { fieldKey: string; extractedValue?: string; correctedValue?: string; correctedAt?: Date | string | null }[];
 };
 
@@ -148,6 +150,11 @@ export function ownerEmails(stage: string, tender: RoutingTender) {
 
 /** Active user ids that own a stage. Falls back to `fallbackRole` holders when nobody on the list can sign in. */
 export async function ownersFor(stage: string, tender: RoutingTender, fallbackRole?: string) {
+  // Sales input uses the person chosen at relevance review, not the state keyword guess.
+  if (stage === "SALES_INPUT" && tender.salesOwnerId) {
+    const chosen = await db.user.findFirst({ where: { id: tender.salesOwnerId, active: true } });
+    if (chosen) return [chosen.id];
+  }
   const emails = ownerEmails(stage, stage === "RELEVANCE" ? await withType(tender) : tender);
   const users = emails.length ? await db.user.findMany({ where: { email: { in: emails }, active: true } }) : [];
   if (users.length) return emails.map((email) => users.find((user: { email: string }) => user.email.toLowerCase() === email)?.id).filter((id): id is string => Boolean(id));
@@ -163,12 +170,17 @@ export async function plannedOwners(tender: RoutingTender & { emdType?: string |
   const instrument =
     tender.emdType === "ISB" ? ownerEmails("EMD_ISB", tender) : tender.emdType === "UNCLEAR" || !tender.emdType ? [...ownerEmails("EMD_BG", tender), ...ownerEmails("EMD_ISB", tender)] : ownerEmails("EMD_BG", tender);
   const wanted = new Map([...stages.map((stage) => [stage, ownerEmails(stage, tender)] as const), ["EMD_INSTRUMENT", instrument] as const]);
+  const salesOwner = tender.salesOwnerId ? await db.user.findUnique({ where: { id: tender.salesOwnerId } }) : null;
+  if (salesOwner) wanted.set("SALES_INPUT", [salesOwner.email]);
   const emails = [...new Set([...wanted.values()].flat())];
   const users = emails.length ? await db.user.findMany({ where: { email: { in: emails } } }) : [];
   const nameOf = (email: string) => users.find((user: { email: string }) => user.email.toLowerCase() === email)?.name ?? TEAM.find((person) => person.email === email)?.name ?? email;
   return {
     line: lineOf(tender.businessLine),
+    /** Hint only (location keywords). Real sales ownership is salesOwner from relevance review. */
     state: detectState(tender.location ?? "", tender.clientName ?? "", tender.projectName ?? ""),
+    salesOwnerId: tender.salesOwnerId ?? null,
+    salesOwner: salesOwner?.name ?? null,
     stages: Object.fromEntries([...wanted.entries()].map(([stage, list]) => [stage, list.map(nameOf)])) as Record<string, string[]>,
   };
 }

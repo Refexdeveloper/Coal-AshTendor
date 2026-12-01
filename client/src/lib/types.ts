@@ -37,6 +37,8 @@ export type Tender = {
   outcomeNotes: string;
   createdById: string;
   submitterId: string | null;
+  /** Sales person chosen at relevance review. */
+  salesOwnerId?: string | null;
   closedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

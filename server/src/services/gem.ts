@@ -167,8 +167,25 @@ async function searchPageOnce(session: { token: string; cookies: string }, keywo
   return { total: data.response.response.numFound, docs: data.response.response.docs };
 }
 
+/** The bid as GeM lists it now (ongoing bids first, then all bids), or null when GeM no longer shows it. */
+export async function liveGemBid(bidNumber: string, session: { token: string; cookies: string }) {
+  const number = bidNumber.trim().toUpperCase();
+  for (const status of ["ongoing_bids", "all"]) {
+    const result = await searchPageOnce(session, number, 1, status).catch(async () => {
+      await sleep(2000);
+      Object.assign(session, await openSession());
+      return searchPageOnce(session, number, 1, status).catch(() => ({ total: 0, docs: [] as GemDoc[] }));
+    });
+    const doc = result.docs.find((item) => String(first(item, "b_bid_number") ?? "").toUpperCase() === number);
+    if (doc) return doc;
+    await sleep(PAUSE_MS);
+  }
+  return null;
+}
+export { openSession as openGemSession, first as gemField, type GemDoc };
+
 /** The bid's PDF. Reverse auctions use their own document path. */
-async function downloadBidDocument(doc: GemDoc) {
+export async function downloadBidDocument(doc: GemDoc) {
   const id = String(first(doc, "b_id") ?? doc.id);
   const type = Number(first(doc, "b_bid_type") ?? 1);
   const evalType = Number(first(doc, "b_eval_type") ?? 0);

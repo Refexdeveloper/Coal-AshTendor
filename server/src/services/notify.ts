@@ -86,6 +86,11 @@ export const TEMPLATES: { event: string; subject: string; body: string }[] = [
     body: "Hello {{recipientName}},\n\n{{action}} on {{projectName}} ({{recordId}}) by {{actorName}}.\n{{detail}}\n\n{{link}}",
   },
   {
+    event: "TENDER_DOCUMENTS",
+    subject: "{{recordId}} new documents on the portal",
+    body: "Hello {{recipientName}},\n\nNew documents were published on the portal for {{projectName}} ({{recordId}}) and are now on the tender.\n{{detail}}\n\n{{link}}",
+  },
+  {
     event: "TENDER_AMENDMENT",
     subject: "{{recordId}} deadline changed",
     body: "Hello {{recipientName}},\n\nThe bid submission deadline for {{projectName}} ({{recordId}}) changed.\n{{detail}}\n\n{{link}}",
@@ -546,7 +551,7 @@ async function alreadyMailed(options: { tenderId: string; taskId?: string; event
     return false;
   }
 }
-const NOT_A_STEP = new Set(["Corrected tender fields", "Uploaded documents", "Extracted tender fields", "Escalation recipient missing", "Synced Refex One users", "Updated EMD register", "Assigned task"]);
+const NOT_A_STEP = new Set(["Deadline changed on the portal", "New documents on the portal", "Attached linked documents", "Corrected tender fields", "Uploaded documents", "Extracted tender fields", "Escalation recipient missing", "Synced Refex One users", "Updated EMD register", "Assigned task"]);
 
 export function isStepAction(action: string) {
   return !NOT_A_STEP.has(action);

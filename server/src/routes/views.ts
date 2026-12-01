@@ -22,10 +22,13 @@ export function calendarJson(calendar: Calendar) {
 
 const mineWhere = (userId: string) => ({ status: { in: WORKABLE }, assigneeIds: { contains: `"${userId}"` } });
 
-/** Tender ids where this person is named on a task, including a step they have already finished. */
+/** Tender ids where this person is named on a task, or chosen as Sales owner at relevance review. */
 async function assignedTenderIds(userId: string) {
-  const tasks = await db.workflowTask.findMany({ where: { assigneeIds: { contains: `"${userId}"` } } });
-  return new Set(tasks.map((task) => task.tenderId as string));
+  const [tasks, owned] = await Promise.all([
+    db.workflowTask.findMany({ where: { assigneeIds: { contains: `"${userId}"` } } }),
+    db.tender.findMany({ where: { salesOwnerId: userId }, select: { id: true } }),
+  ]);
+  return new Set([...tasks.map((task) => task.tenderId as string), ...owned.map((row) => row.id as string)]);
 }
 
 function idList(raw: string) {
@@ -38,8 +41,8 @@ function idList(raw: string) {
 }
 
 /** Active people, plus anyone already named on this tender, so an approval still shows after a login is turned off. */
-async function peopleFor(tender: { createdById: string; submitterId: string | null; tasks: { assigneeIds: string; completedById: string }[]; approvals: { approverId: string }[]; costings: { createdById: string }[] }) {
-  const ids = [tender.createdById, tender.submitterId];
+async function peopleFor(tender: { createdById: string; submitterId: string | null; salesOwnerId?: string | null; tasks: { assigneeIds: string; completedById: string }[]; approvals: { approverId: string }[]; costings: { createdById: string }[] }) {
+  const ids = [tender.createdById, tender.submitterId, tender.salesOwnerId];
   for (const task of tender.tasks) ids.push(task.completedById, ...idList(task.assigneeIds));
   for (const approval of tender.approvals) ids.push(approval.approverId);
   for (const costing of tender.costings) ids.push(costing.createdById);
@@ -500,7 +503,7 @@ views.get("/tenders/:id", async (req, res) => {
     res.status(404).json({ error: "Tender not found" });
     return;
   }
-  if (actor.role === "SALES" && !tender.tasks.some((task) => idList(task.assigneeIds).includes(actor.id))) {
+  if (actor.role === "SALES" && tender.salesOwnerId !== actor.id && !tender.tasks.some((task) => idList(task.assigneeIds).includes(actor.id))) {
     res.status(404).json({ error: "Tender not found" });
     return;
   }

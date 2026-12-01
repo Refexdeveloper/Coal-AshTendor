@@ -22,15 +22,17 @@ export function Submit({
   variant = "primary",
   name,
   value,
+  disabled = false,
 }: {
   children: React.ReactNode;
   variant?: string;
   name?: string;
   value?: string;
+  disabled?: boolean;
 }) {
   const { pending } = useFormPending();
   return (
-    <button className={`btn ${variant}`} name={name} value={value} disabled={pending}>
+    <button className={`btn ${variant}`} name={name} value={value} disabled={pending || disabled}>
       {pending ? "Saving…" : children}
     </button>
   );

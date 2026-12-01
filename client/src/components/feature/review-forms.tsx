@@ -27,11 +27,23 @@ const addReason = (current: string, reason: string) => (current.trim() ? `${curr
 
 /* ------------------------------------------------------------------ */
 
-export function RelevanceReview({ taskId, tenderId, ctx }: { taskId: string; tenderId: string; ctx: TaskContext }) {
+export function RelevanceReview({
+  taskId,
+  tenderId,
+  ctx,
+  salesPeople,
+}: {
+  taskId: string;
+  tenderId: string;
+  ctx: TaskContext;
+  salesPeople: { id: string; name: string }[];
+}) {
   const [decision, setDecision] = useState("approve-relevance");
   const [notes, setNotes] = useState("");
   const [sure, setSure] = useState(false);
+  const [salesOwnerId, setSalesOwnerId] = useState("");
   const rejecting = decision === "reject-relevance";
+  const canApprove = Boolean(salesOwnerId);
   return (
     <BoundForm className="form-grid review">
       <input type="hidden" name="tenderId" value={tenderId} />
@@ -78,6 +90,22 @@ export function RelevanceReview({ taskId, tenderId, ctx }: { taskId: string; ten
           { value: "reject-relevance", tone: "bad", icon: "✕", title: "No, reject", detail: "The tender closes. No costing or EMD work is created." },
         ]}
       />
+      {!rejecting ? (
+        <label className="wide">
+          Assign Sales person (required)
+          <select name="salesOwnerId" value={salesOwnerId} onChange={(event) => setSalesOwnerId(event.target.value)} required>
+            <option value="" disabled>
+              Choose who owns Sales costing for this tender
+            </option>
+            {salesPeople.map((person) => (
+              <option key={person.id} value={person.id}>
+                {person.name}
+              </option>
+            ))}
+          </select>
+          <small className="muted">Only this person gets the Sales input step — not auto-assigned from location text.</small>
+        </label>
+      ) : null}
       <label className="wide">
         {rejecting ? "Reason for rejecting (required)" : "Comments (optional)"}
         <textarea name="notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={rejecting ? "Why this tender is not a fit" : "Anything the costing team should know"} />
@@ -99,7 +127,9 @@ export function RelevanceReview({ taskId, tenderId, ctx }: { taskId: string; ten
         <b>What happens next:</b>{" "}
         {rejecting
           ? "the tender moves to Rejected / Closed and the uploader is emailed your reason."
-          : "Sundaralingam gets the draft costing task, the EMD task goes to its owner, and the bid submitter is set for the business line."}
+          : salesOwnerId
+            ? "Draft costing and EMD start now. Sales costing input goes only to the Sales person you chose."
+            : "Choose a Sales person, then approve. Draft costing and EMD start in parallel."}
       </div>
       <div className="actions wide">
         {rejecting ? (
@@ -107,7 +137,7 @@ export function RelevanceReview({ taskId, tenderId, ctx }: { taskId: string; ten
             Reject tender
           </button>
         ) : (
-          <Submit name="intent" value="approve-relevance">
+          <Submit name="intent" value="approve-relevance" disabled={!canApprove}>
             ✓ Approve tender
           </Submit>
         )}
@@ -206,7 +236,7 @@ export function DeptReview({ taskId, tenderId, ctx }: { taskId: string; tenderId
           Send it back to
           <select name="returnStage" defaultValue="FINAL_COSTING">
             <option value="FINAL_COSTING">Final costing · Ash: Sundaralingam & Waseem · Coal: Aditya</option>
-            <option value="SALES_INPUT">Sales costing input · state sales team</option>
+            <option value="SALES_INPUT">Sales costing input · assigned sales person</option>
             <option value="DRAFT_COSTING">Draft costing · Sundaralingam</option>
           </select>
         </label>

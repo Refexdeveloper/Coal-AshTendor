@@ -211,7 +211,7 @@ async function plannedDue(stage: string, calendar: Calendar, explicit?: Date | n
   return { dueAt: addBusinessMinutes(new Date(), slaMinutes, calendar), slaMinutes };
 }
 
-async function refreshMaster(tenderId: string, actor?: Actor) {
+async function refreshMaster(tenderId: string, actor?: Actor, portal?: { note: string }) {
   const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { fields: true, emd: true } });
   if (!tender) return;
   const calendar = await getCalendar();
@@ -248,16 +248,63 @@ async function refreshMaster(tenderId: string, actor?: Actor) {
     const watchers = await db.user.findMany({
       where: { active: true, role: { in: ["COORDINATOR", "REVIEWER", "BID_SUBMITTER", "ADMIN"] } },
     });
+    const addresses = watchers.map((user) => ({ email: user.email, name: user.name }));
+    // A change made on the portal also goes to everyone working on this tender.
+    if (portal) addresses.push(...(await tenderPeople(tenderId)));
+    const told = portal ? `Bid closing date changed on the portal: ${detail}\n${portal.note}`.trim() : detail;
     await notifyAddresses({
       tenderId,
       event: "TENDER_AMENDMENT",
-      addresses: watchers.map((user) => ({ email: user.email, name: user.name })),
-      extra: { detail, dueAt: formatWhen(nextDeadline, calendar.timeZone) },
+      addresses,
+      extra: { detail: told, dueAt: formatWhen(nextDeadline, calendar.timeZone) },
     });
     if (actor) {
-      await audit(db, { tenderId, actor, action: "Deadline changed", entity: "Tender", detail });
+      await audit(db, { tenderId, actor, action: portal ? "Deadline changed on the portal" : "Deadline changed", entity: "Tender", detail: told });
     }
   }
+}
+
+/** Everyone on a tender: who added it, the bid submitter, and every person a task of it was given to. */
+async function tenderPeople(tenderId: string) {
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  const tasks = (await db.workflowTask.findMany({ where: { tenderId } })) as { assigneeIds: string }[];
+  const ids = new Set<string>([tender?.createdById || "", tender?.submitterId || "", ...tasks.flatMap((task) => parseIds(task.assigneeIds))].filter(Boolean));
+  return emailsFor([...ids]);
+}
+
+/**
+ * The portal moved the bid closing date (e.g. GeM extended it). The field takes the portal's date, the bid
+ * submission task moves with it, a tender closed by the old deadline opens again, and everyone is mailed.
+ */
+export async function applyPortalDeadline(actor: Actor, tenderId: string, value: string, note = "") {
+  const field = await db.tenderField.findFirst({ where: { tenderId, fieldKey: "bid_submission_end" } });
+  const data = { correctedValue: value, correctedAt: new Date(), correctedById: actor.id, validationStatus: "VALIDATED", conflictNote: "" };
+  if (field) await db.tenderField.update({ where: { id: field.id }, data });
+  else {
+    const definition = TENDER_FIELDS.find((item) => item.key === "bid_submission_end")!;
+    await db.tenderField.create({ data: { tenderId, fieldNo: definition.no, fieldKey: definition.key, label: definition.label, critical: Boolean(definition.critical), ...data } });
+  }
+  await refreshMaster(tenderId, actor, { note });
+  const reopened = await extendMissedDeadline(actor, tenderId);
+  if (!reopened) {
+    const tender = await db.tender.findUnique({ where: { id: tenderId } });
+    if (tender?.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
+  }
+  return { reopened };
+}
+
+/** New documents appeared on the portal (closing date unchanged): everyone on the tender is told. */
+export async function notifyPortalDocuments(actor: Actor, tenderId: string, names: string[]) {
+  if (!names.length) return;
+  const detail = `New documents: ${names.join(", ")}`;
+  const watchers = await db.user.findMany({ where: { active: true, role: { in: ["COORDINATOR", "REVIEWER", "BID_SUBMITTER", "ADMIN"] } } });
+  await notifyAddresses({
+    tenderId,
+    event: "TENDER_DOCUMENTS",
+    addresses: [...watchers.map((user) => ({ email: user.email, name: user.name })), ...(await tenderPeople(tenderId))],
+    extra: { detail },
+  });
+  await audit(db, { tenderId, actor, action: "New documents on the portal", entity: "TenderDocument", detail });
 }
 
 export async function applyExtraction(tenderId: string, pages: PageText[], actor: Actor, ocrHits?: Record<string, FieldHit>) {
@@ -842,7 +889,7 @@ export async function submitForRelevance(actor: Actor, taskId: string, confirmed
   if (relevance) await notifyTasks(task.tenderId, [relevance], calendar);
 }
 
-export async function decideRelevance(actor: Actor, taskId: string, decision: "APPROVED" | "REJECTED", comments: string) {
+export async function decideRelevance(actor: Actor, taskId: string, decision: "APPROVED" | "REJECTED", comments: string, salesOwnerId = "") {
   const task = await db.workflowTask.findUnique({ where: { id: taskId }, include: { tender: { include: { fields: true } } } });
   if (!task || task.stage !== "RELEVANCE") throw new WorkflowError("Relevance task not found.");
   await assertOpen(actor, task);
@@ -880,16 +927,17 @@ export async function decideRelevance(actor: Actor, taskId: string, decision: "A
     return;
   }
 
+  if (!salesOwnerId.trim()) throw new WorkflowError("Choose the Sales person for this tender before approving.");
+  const salesPerson = await db.user.findFirst({ where: { id: salesOwnerId.trim(), role: "SALES", active: true } });
+  if (!salesPerson) throw new WorkflowError("Choose an active Sales Team person for this tender.");
   const kind = classifyEmd(task.tender.fields);
   // An ISB / surety bond still starts at the requirement check. Ranjana confirms it, and that opens instrument preparation.
   const plan = kind === "ISB" ? EMD_PLAN.UNCLEAR : EMD_PLAN[kind];
   const owners = await ownersFor(plan.stage, task.tender, "ACCOUNTS");
   const drafters = await ownersFor("DRAFT_COSTING", task.tender, "COSTING");
-  const sales = await ownersFor("SALES_INPUT", task.tender, "SALES");
   const heads = await ownersFor("DEPT_APPROVAL", task.tender, "DEPT_HEAD");
   if (!owners.length) throw new WorkflowError("Nobody who prepares this EMD type can sign in. Add them in Administration.");
   if (!drafters.length) throw new WorkflowError("Add an active costing user before approving tenders.");
-  if (!sales.length) throw new WorkflowError("Add an active Sales user before approving tenders.");
   if (!heads.length) throw new WorkflowError("Add an active Department Head before approving tenders.");
   const submitter = task.tender.submitterId ? null : (await ownersFor("BID_SUBMISSION", task.tender, "BID_SUBMITTER"))[0] ?? null;
   const draft = await plannedDue("DRAFT_COSTING", calendar);
@@ -909,6 +957,7 @@ export async function decideRelevance(actor: Actor, taskId: string, decision: "A
         costingStatus: "DRAFT_IN_PROGRESS",
         emdStatus: plan.emdStatus,
         emdType: kind,
+        salesOwnerId: salesPerson.id,
         ...(submitter ? { submitterId: submitter } : {}),
       },
     });
@@ -951,7 +1000,7 @@ export async function decideRelevance(actor: Actor, taskId: string, decision: "A
       actor,
       action: "Approved tender",
       entity: "Approval",
-      detail: `Costing and EMD started. EMD route: ${plan.title}.`,
+      detail: `Costing and EMD started. EMD route: ${plan.title}. Sales: ${salesPerson.name}.`,
     });
     return created;
   });
@@ -959,7 +1008,7 @@ export async function decideRelevance(actor: Actor, taskId: string, decision: "A
     tenderId: task.tenderId,
     taskId: task.id,
     event: "RELEVANCE_DECISION",
-    addresses: await emailsFor([...parseIds(task.assigneeIds), task.tender.createdById]),
+    addresses: await emailsFor([...parseIds(task.assigneeIds), task.tender.createdById, salesPerson.id]),
     extra: { decision: "Approved", comments: comments.trim() },
   });
   await notifyTasks(task.tenderId, tasks, calendar);
@@ -2294,6 +2343,8 @@ export function kickAutomation() {
   // The GeM bid watch runs on its own schedule; loaded lazily because it builds on this module.
   void import("./gem").then((gem) => gem.maybeScheduledGemScan()).catch((error) => console.error("GeM watch check failed", error));
   void import("./site-watch").then((sites) => sites.maybeScheduledSiteScan()).catch((error) => console.error("Tender sites watch check failed", error));
+  // GeM tenders in the register: closing date extensions and new documents.
+  void import("./gem-updates").then((updates) => updates.maybeCheckGemUpdates()).catch((error) => console.error("GeM updates check failed", error));
   if (automation || Date.now() - lastAutomation < 15000) return;
   lastAutomation = Date.now();
   void retryFailedMail().catch((error) => console.error("Failed email retry failed", error));

@@ -348,7 +348,7 @@ export default function TenderPage() {
             <Status map={OVERALL} value={tender.overallStatus} />
             <span className={`line-chip ${data.plan.line === "COAL" ? "coal" : "ash"}`}>
               {data.plan.line === "COAL" ? "Coal business" : "Ash business"}
-              {data.plan.state ? <small>· Sales: {data.plan.state}</small> : null}
+              {data.plan.salesOwner ? <small>· Sales: {data.plan.salesOwner}</small> : null}
             </span>
             {tender.source === "CRAWLER" ? <span className="pill info">Discovered on portal</span> : null}
           </div>

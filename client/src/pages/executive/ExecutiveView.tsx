@@ -80,24 +80,49 @@ const FIELD_SECTIONS = [
 
 const FILTER_KEYS = ["period", "basis", "q", "client", "emd", "owner", "portal", "group", "card", "line"] as const;
 
-/** Business lines on the tender dashboard. A tender is counted in the first line its title or scope matches. */
-const LINES: { key: string; label: string; full: string }[] = [
-  { key: "dstn", label: "DSTN", full: "Destination" },
-  { key: "lla", label: "LLA", full: "Low lying area" },
-  { key: "rc", label: "RC", full: "Rate contract" },
-  { key: "sale", label: "SALE", full: "Sale of ash" },
-  { key: "coal-transport", label: "Coal Transportation", full: "Coal transportation" },
-  { key: "om", label: "O&M", full: "Operation & maintenance" },
-  { key: "supply", label: "Supply", full: "Supply of ash & coal" },
-  { key: "ob", label: "OB", full: "Over burden" },
-  { key: "rail", label: "Rail", full: "Rail" },
-  { key: "rcr", label: "RCR", full: "Rail come road" },
+/** Subcategories under Ash and Coal. A tender is counted in the first match from its saved type, title or scope. */
+const LINE_FAMILIES: { key: "ash" | "coal"; label: string; lines: { key: string; label: string; full: string }[] }[] = [
+  {
+    key: "ash",
+    label: "Ash",
+    lines: [
+      { key: "dstn", label: "DSTN", full: "Destination" },
+      { key: "lla", label: "LLA", full: "Low lying area" },
+      { key: "rc", label: "RC", full: "Rate contract" },
+      { key: "sale", label: "SALE", full: "Sale of ash" },
+      { key: "om", label: "O&M", full: "Ash / AHP operation & maintenance" },
+    ],
+  },
+  {
+    key: "coal",
+    label: "Coal",
+    lines: [
+      { key: "coal-transport", label: "Coal Transportation", full: "Coal transportation" },
+      { key: "coal-supply", label: "Coal Supply", full: "Coal supply & fuel management" },
+      { key: "ob-removal", label: "OB Removal", full: "Overburden removal & mining" },
+      { key: "crushing", label: "Crushing", full: "Coal crushing" },
+      { key: "loading", label: "Loading", full: "Coal loading & handling" },
+      { key: "rail", label: "Rail", full: "Rail" },
+      { key: "rcr", label: "RCR", full: "Rail come road" },
+    ],
+  },
 ];
+
+const LINES = LINE_FAMILIES.flatMap((family) => family.lines);
+const LINE_FAMILY: Record<string, "ash" | "coal"> = Object.fromEntries(LINE_FAMILIES.flatMap((family) => family.lines.map((line) => [line.key, family.key])));
 
 const CATEGORY_KEY: Record<string, string> = {
   ...Object.fromEntries(LINES.map((item) => [item.label, item.key])),
-  "Supply of coal": "supply",
+  "Supply of coal": "coal-supply",
+  Supply: "coal-supply",
+  "Coal Supply": "coal-supply",
   "Sale of Ash": "sale",
+  OB: "ob-removal",
+  "OB Removal": "ob-removal",
+  Crushing: "crushing",
+  "Coal Crushing": "crushing",
+  Loading: "loading",
+  "Coal Loading": "loading",
   Coal: "coal-transport",
 };
 
@@ -120,13 +145,26 @@ function tenderLine(tender: { projectName: string; fields?: { fieldKey: string; 
     if (field.fieldKey === "project_name" || field.fieldKey === "work_description" || field.fieldKey === "scope") bits.push(field.correctedValue || field.extractedValue);
   }
   const text = bits.join(" ");
-  if (/\bsupply of coal\b|\bcoal supply\b/i.test(text)) return "supply";
+  if (/\bcrush(?:ing|er)?\b/i.test(text) && /\bcoal\b/i.test(text)) return "crushing";
+  if (/\bload(?:ing|er)?\b|\bhandling\b/i.test(text) && /\bcoal\b/i.test(text)) return "loading";
+  if (/\bsupply of coal\b|\bcoal supply\b|\bfuel management\b/i.test(text)) return "coal-supply";
   if (/\bsale of (fly |pond |bottom )?ash\b|\bash sale\b/i.test(text)) return "sale";
-  if (/\bo\s*&\s*m\b|\bo\s+and\s+m\b|operation(?:s)? (?:and|&) maintenance/i.test(text)) return "om";
-  if (/\brail\b/i.test(text)) return "rail";
-  if (/\boverburden\b|\bob removal\b|\bremoval of ob\b|\bob\b/i.test(text)) return "ob";
+  if (/\bo\s*&\s*m\b|\bo\s+and\s+m\b|operation(?:s)? (?:and|&) maintenance|\bahp\b/i.test(text)) return "om";
+  if (/\brcr\b|\brail come road\b|\brsr\b/i.test(text)) return "rcr";
+  if (/\brail(?:way)?\b/i.test(text) && /\bcoal\b/i.test(text)) return "rail";
+  if (/\boverburden\b|\bob removal\b|\bremoval of ob\b|\bob mining\b/i.test(text)) return "ob-removal";
   if (/\bcoal transport/i.test(text)) return "coal-transport";
+  if (/\bdstn\b|\bdestination\b/i.test(text)) return "dstn";
+  if (/\blla\b|\blow[-\s]?lying\b/i.test(text)) return "lla";
+  if (/\brate contract\b/i.test(text)) return "rc";
   return "";
+}
+
+function matchesLineFilter(tender: { projectName: string; fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[] }, line: string) {
+  if (!line) return true;
+  const key = tenderLine(tender);
+  if (line === "ash" || line === "coal") return LINE_FAMILY[key] === line;
+  return key === line;
 }
 
 /** Figure and pipeline cards. Each key is the same set the card counts, shown in the table below. */
@@ -297,8 +335,11 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   const byDeadline = filter.basis === "deadline";
   const ownersOf = (tender: Row) => new Set(tender.tasks.flatMap((task) => JSON.parse(task.assigneeIds) as string[]));
   const needle = filter.q.trim().toLowerCase();
-  const lineLabel = LINES.find((item) => item.key === filter.line)?.label ?? "";
-  const lineUniverse = filter.line ? everyTender.filter((tender) => tenderLine(tender) === filter.line) : everyTender;
+  const lineLabel =
+    filter.line === "ash" || filter.line === "coal"
+      ? LINE_FAMILIES.find((family) => family.key === filter.line)?.label ?? ""
+      : LINES.find((item) => item.key === filter.line)?.label ?? "";
+  const lineUniverse = filter.line ? everyTender.filter((tender) => matchesLineFilter(tender, filter.line)) : everyTender;
   const tenders = lineUniverse.filter((tender) => {
     if (!inPeriod(period, byDeadline ? tender.bidSubmissionEnd : tender.createdAt)) return false;
     if (filter.client && tender.clientName !== filter.client) return false;
@@ -452,27 +493,48 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
           {toggle}
           <PeriodPicker value={filter.period || "all"} onChange={(key) => setFilter("period", key)} earliest={earliest} compact align="right" />
         </div>
-        <nav className="isb-switch line-switch" aria-label="Tender category">
-          <button type="button" className={filter.line ? "" : "is-on"} onClick={() => setFilter("line", "")}>
-            All
-            <small>{everyTender.length}</small>
-          </button>
-          {LINES.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={filter.line === item.key ? "is-on" : ""}
-              onClick={() => setFilter("line", item.key)}
-              aria-label={`${item.label}: ${item.full}`}
-              onMouseEnter={(event) => showTip(event.currentTarget, item.full)}
-              onMouseLeave={() => setTip(null)}
-              onFocus={(event) => showTip(event.currentTarget, item.full)}
-              onBlur={() => setTip(null)}
-            >
-              {item.label}
-              <small>{everyTender.filter((tender) => tenderLine(tender) === item.key).length}</small>
+        <nav className="line-switch-wrap" aria-label="Tender category">
+          <div className="isb-switch line-switch">
+            <button type="button" className={filter.line ? "" : "is-on"} onClick={() => setFilter("line", "")}>
+              All
+              <small>{everyTender.length}</small>
             </button>
-          ))}
+          </div>
+          {LINE_FAMILIES.map((family) => {
+            const familyCount = everyTender.filter((tender) => matchesLineFilter(tender, family.key)).length;
+            const familyOn = filter.line === family.key || family.lines.some((item) => item.key === filter.line);
+            return (
+              <div key={family.key} className={`line-family ${family.key}${familyOn ? " is-active" : ""}`}>
+                <div className="isb-switch line-switch">
+                  <button
+                    type="button"
+                    className={`line-family-head ${filter.line === family.key ? "is-on" : ""}`}
+                    onClick={() => setFilter("line", family.key)}
+                    aria-label={`All ${family.label} tenders`}
+                  >
+                    {family.label}
+                    <small>{familyCount}</small>
+                  </button>
+                  {family.lines.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      className={filter.line === item.key ? "is-on" : ""}
+                      onClick={() => setFilter("line", item.key)}
+                      aria-label={`${family.label} · ${item.label}: ${item.full}`}
+                      onMouseEnter={(event) => showTip(event.currentTarget, `${family.label} · ${item.full}`)}
+                      onMouseLeave={() => setTip(null)}
+                      onFocus={(event) => showTip(event.currentTarget, `${family.label} · ${item.full}`)}
+                      onBlur={() => setTip(null)}
+                    >
+                      {item.label}
+                      <small>{everyTender.filter((tender) => tenderLine(tender) === item.key).length}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </nav>
         {tip
           ? createPortal(

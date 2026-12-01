@@ -35,7 +35,13 @@ function join(parts: string[]) {
 }
 
 /** Stage owners per tender, as /tenders/:id sends them. */
-export type StagePlan = { line: string; state: string | null; stages: Record<string, string[]> };
+export type StagePlan = {
+  line: string;
+  state: string | null;
+  salesOwnerId?: string | null;
+  salesOwner?: string | null;
+  stages: Record<string, string[]>;
+};
 
 function crewFrom(users: PublicUser[], tender: { tasks: WorkflowTask[]; approvals: ApprovalRecord[]; costings: { stage: string; createdById: string }[]; createdById: string; submitterId: string | null; emdType: string }, plan?: StagePlan): Crew {
   return {

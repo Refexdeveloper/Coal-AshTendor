@@ -9,6 +9,10 @@ const ADDED_COLUMNS: Record<string, [string, string][]> = {
     ["businessLine", "VARCHAR(191) NOT NULL DEFAULT 'ASH'"],
     // Where the tender was found (GeM bid page, tender website), so its documents can be fetched by hand.
     ["sourceUrl", "VARCHAR(1000) NOT NULL DEFAULT ''"],
+    // What the portal showed at the last update check (closing date, linked document addresses), as JSON.
+    ["portalWatch", "TEXT NULL"],
+    // Sales person chosen at relevance review — the only owner of Sales costing input.
+    ["salesOwnerId", "VARCHAR(191) NULL"],
   ],
   User: [["phone", "VARCHAR(32) NOT NULL DEFAULT ''"]],
   BankGuarantee: [

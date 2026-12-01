@@ -142,7 +142,13 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
     }
     else if (intent === "validate") await domain.submitForRelevance(actor, taskId, formData.get("confirmed") === "yes");
     else if (intent === "approve-relevance" || intent === "reject-relevance") {
-      await domain.decideRelevance(actor, taskId, intent === "approve-relevance" ? "APPROVED" : "REJECTED", notes);
+      await domain.decideRelevance(
+        actor,
+        taskId,
+        intent === "approve-relevance" ? "APPROVED" : "REJECTED",
+        notes,
+        String(formData.get("salesOwnerId") || ""),
+      );
     } else if (intent === "cost-complete" || intent === "cost-return") {
       await domain.completeCosting(actor, taskId, {
         intent: intent === "cost-complete" ? "complete" : "return",
