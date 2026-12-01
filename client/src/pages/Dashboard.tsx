@@ -1,4 +1,4 @@
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import type { CSSProperties } from "react";
 import { formatWhen } from "@client/utils/calendar";
 import { CREATOR_ROLES, OVERALL, roleTitle, STAGE } from "@client/lib/labels";
@@ -10,12 +10,13 @@ import { LoadFailed, Loading } from "@client/components/base/loading";
 import { Status } from "@client/components/base/pill";
 import { CountUp } from "@client/components/feature/count-up";
 import { KpiCard } from "@client/components/feature/kpi-card";
+import { canSeeBondBoards } from "@client/layout/navConfig";
 import { ExecutiveView, type ExecutiveData } from "@client/pages/executive/ExecutiveView";
 import GuaranteesPage from "@client/pages/guarantees/Guarantees";
 import BondsPage from "@client/pages/bonds/Bonds";
 import EmdBoard from "@client/pages/emd/EmdBoard";
 
-/** Tender | EMD | Security Deposits on the Group CEO dashboard. Security Deposits opens the BG and ISB registers. */
+/** Tender | EMD | Security Deposits. Sales Team only sees the tender pipeline — no EMD / ISB / BG boards. */
 function BoardToggle({ board }: { board: "tender" | "emd" | "bg" | "isb" }) {
   const deposits = board === "bg" || board === "isb";
   return (
@@ -130,11 +131,14 @@ export default function DashboardPage() {
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <Loading />;
   if (data.kind === "executive") {
     const asked = search.get("board");
-    const board = asked === "emd" || asked === "bg" || asked === "isb" ? asked : "tender";
-    if (board === "isb") return <BondsPage embedded toggle={<BoardToggle board="isb" />} />;
-    if (board === "emd") return <EmdBoard toggle={<BoardToggle board="emd" />} />;
-    if (board === "bg") return <GuaranteesPage embedded toggle={<BoardToggle board="bg" />} />;
-    return <ExecutiveView user={user} group={params.group} data={data} toggle={<BoardToggle board="tender" />} />;
+    const bondBoards = canSeeBondBoards(user.role);
+    if (!bondBoards && (asked === "emd" || asked === "bg" || asked === "isb")) return <Navigate to="/" replace />;
+    const board = bondBoards && (asked === "emd" || asked === "bg" || asked === "isb") ? asked : "tender";
+    const toggle = bondBoards ? <BoardToggle board={board} /> : null;
+    if (board === "isb") return <BondsPage embedded toggle={toggle} />;
+    if (board === "emd") return <EmdBoard toggle={toggle} />;
+    if (board === "bg") return <GuaranteesPage embedded toggle={toggle} />;
+    return <ExecutiveView user={user} group={params.group} data={data} toggle={toggle} />;
   }
   const mine = data.mine;
   const tz = data.calendar.timeZone;

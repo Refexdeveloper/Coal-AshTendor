@@ -427,8 +427,16 @@ views.get("/admin", async (req, res) => {
   });
 });
 
+/** Sales Team must not see EMD / ISB / BG register totals or documents. */
+function refuseSalesBondBoard(req: { actor?: { role: string } }, res: { status: (code: number) => { json: (body: { error: string }) => void } }) {
+  if (req.actor?.role !== "SALES") return false;
+  res.status(403).json({ error: "EMD, ISB and bank guarantee registers are not available on a Sales Team login." });
+  return true;
+}
+
 /** EMD submissions while tenders are open: instrument, result, refund and security-deposit conversion. */
 views.get("/emd-board", async (req, res) => {
+  if (refuseSalesBondBoard(req, res)) return;
   const board = await listEmdBoard();
   const canEdit = [...BOND_MANAGERS, "GROUP_CEO", "REVIEWER"].includes(req.actor!.role);
   const rows = req.actor!.role === "GROUP_CEO" ? board.rows : board.rows.map((row) => ({ ...row, documents: row.documents.filter((doc) => !isSpreadsheet(doc.fileName)) }));
@@ -437,12 +445,14 @@ views.get("/emd-board", async (req, res) => {
 
 /** The EMD / performance bond register for the dashboard. */
 views.get("/bonds", async (req, res) => {
+  if (refuseSalesBondBoard(req, res)) return;
   const [bonds, docCounts] = await Promise.all([listBonds(), bondDocumentCounts()]);
   res.json({ bonds, docCounts, canImport: BOND_MANAGERS.includes(req.actor!.role), importedAt: bonds.reduce((latest: Date | null, bond: { importedAt: Date }) => (!latest || bond.importedAt > latest ? bond.importedAt : latest), null) });
 });
 
 /** One surety bond (EMD or PBG ISB), for its detail page. */
 views.get("/bonds/:id", async (req, res) => {
+  if (refuseSalesBondBoard(req, res)) return;
   const bond = await db.suretyBond.findUnique({ where: { id: req.params.id } });
   if (!bond) {
     res.status(404).json({ error: "Bond not found" });
@@ -453,12 +463,14 @@ views.get("/bonds/:id", async (req, res) => {
 
 /** The bank guarantee register for the BG dashboard. */
 views.get("/guarantees", async (req, res) => {
+  if (refuseSalesBondBoard(req, res)) return;
   const [guarantees, docCounts] = await Promise.all([listGuarantees(), documentCounts()]);
   res.json({ guarantees, docCounts, canImport: BOND_MANAGERS.includes(req.actor!.role), canAdd: BOND_MANAGERS.includes(req.actor!.role) || req.actor!.role === "GROUP_CEO", importedAt: guarantees.reduce((latest: Date | null, row: { importedAt: Date }) => (!latest || row.importedAt > latest ? row.importedAt : latest), null) });
 });
 
 /** One bank guarantee, for its detail page. */
 views.get("/guarantees/:id", async (req, res) => {
+  if (refuseSalesBondBoard(req, res)) return;
   const guarantee = await db.bankGuarantee.findUnique({ where: { id: req.params.id } });
   if (!guarantee) {
     res.status(404).json({ error: "Bank guarantee not found" });
@@ -467,7 +479,6 @@ views.get("/guarantees/:id", async (req, res) => {
   const canEdit = BOND_MANAGERS.includes(req.actor!.role) || req.actor!.role === "GROUP_CEO";
   res.json({ guarantee, documents: await documentsFor(guarantee.bgNumber), canUpload: canEdit, canEdit });
 });
-
 views.get("/tenders/:id", async (req, res) => {
   const actor = req.actor!;
   await kickAutomation();

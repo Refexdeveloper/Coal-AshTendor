@@ -38,8 +38,12 @@ files.get("/documents/:id", requireActor, async (req, res) => {
   }
 });
 
-/** ISB copies (surety bonds), for signed-in users. */
+/** ISB copies (surety bonds), for signed-in users. Sales Team cannot download them. */
 files.get("/bond-documents/:id", requireActor, async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).send("Not available");
+    return;
+  }
   const document = await db.bondDocument.findUnique({ where: { id: req.params.id as string } });
   if (!document) {
     res.status(404).send("Not found");
@@ -60,8 +64,12 @@ files.get("/bond-documents/:id", requireActor, async (req, res) => {
   }
 });
 
-/** Scanned BG and amendment documents, for signed-in users. */
+/** Scanned BG and amendment documents, for signed-in users. Sales Team cannot download them. */
 files.get("/bg-documents/:id", requireActor, async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).send("Not available");
+    return;
+  }
   const document = await db.bgDocument.findUnique({ where: { id: req.params.id as string } });
   if (!document) {
     res.status(404).send("Not found");

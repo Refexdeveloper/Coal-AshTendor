@@ -1,5 +1,9 @@
-/** The side menu the Group CEO sees. Every login gets this same list, including Portals. */
+/** The side menu most logins see, including Portals. */
 const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/reports", "/notifications", "/portals"];
+/** EMD / ISB / BG register menus — hidden from Sales Team. */
+const BOND_MENU = ["/bonds", "/guarantees"];
+/** Sales Team: tender work only — no EMD board, ISB bonds, or bank guarantees. */
+const SALES_MENU = CEO_MENU.filter((href) => !BOND_MENU.includes(href));
 /** Extra menus only the administrator login sees. */
 const ADMIN_MENU = ["/email-logs", "/whatsapp-logs", "/admin"];
 
@@ -19,7 +23,13 @@ export const NAV: { href: string; label: string; icon: string }[] = [
 ];
 
 export function navFor(role: string) {
-  return NAV.filter((item) => CEO_MENU.includes(item.href) || (role === "ADMIN" && ADMIN_MENU.includes(item.href)));
+  const base = role === "SALES" ? SALES_MENU : CEO_MENU;
+  return NAV.filter((item) => base.includes(item.href) || (role === "ADMIN" && ADMIN_MENU.includes(item.href)));
+}
+
+/** Sales Team must not open EMD, ISB or BG registers. */
+export function canSeeBondBoards(role: string) {
+  return role !== "SALES";
 }
 
 export function navTitle(pathname: string) {

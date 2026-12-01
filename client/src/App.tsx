@@ -1,7 +1,10 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import type { ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AdminPage from "@client/pages/admin/Admin";
 import LoginPage, { AdminLoginPage } from "@client/pages/Login";
 import AppLayout from "@client/layout/AppLayout";
+import { canSeeBondBoards } from "@client/layout/navConfig";
+import { useActor } from "@client/api/session";
 import NewTenderPage from "@client/pages/tenders/NewTender";
 import NotificationsPage from "@client/pages/Notifications";
 import EmailLogsPage from "@client/pages/EmailLogs";
@@ -19,6 +22,13 @@ import BondDetailPage from "@client/pages/bonds/BondDetail";
 import GuaranteesPage from "@client/pages/guarantees/Guarantees";
 import GuaranteeDetailPage from "@client/pages/guarantees/GuaranteeDetail";
 
+/** Blocks Sales Team from EMD / ISB / BG register routes. */
+function BondRoute({ children }: { children: ReactNode }) {
+  const user = useActor();
+  if (!canSeeBondBoards(user.role)) return <Navigate to="/" replace />;
+  return children;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -32,10 +42,10 @@ export default function App() {
         <Route path="register" element={<RegisterPage />} />
         <Route path="tenders/new" element={<NewTenderPage />} />
         <Route path="tenders/:id" element={<TenderPage />} />
-        <Route path="bonds" element={<BondsPage />} />
-        <Route path="bonds/:id" element={<BondDetailPage />} />
-        <Route path="guarantees" element={<GuaranteesPage />} />
-        <Route path="guarantees/:id" element={<GuaranteeDetailPage />} />
+        <Route path="bonds" element={<BondRoute><BondsPage /></BondRoute>} />
+        <Route path="bonds/:id" element={<BondRoute><BondDetailPage /></BondRoute>} />
+        <Route path="guarantees" element={<BondRoute><GuaranteesPage /></BondRoute>} />
+        <Route path="guarantees/:id" element={<BondRoute><GuaranteeDetailPage /></BondRoute>} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="reports/users" element={<UserReportPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
