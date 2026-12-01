@@ -507,6 +507,7 @@ export async function importGemBid(actor: Actor, gemBidId: string, uploads: { na
     }
     const buyer = bid.department && bid.department !== "NA" ? bid.department : bid.ministry;
     const end = gemTime(first(doc, "final_end_date_sort"));
+    const bidAmount = bid.bidValue == null || bid.bidValue === "" ? null : Number(bid.bidValue);
     const result = await createTender(actor, {
       projectName: bid.title.slice(0, 250),
       clientName: buyer,
@@ -517,13 +518,14 @@ export async function importGemBid(actor: Actor, gemBidId: string, uploads: { na
       files: uploads.length ? uploads : file ? [file] : [],
       ...(line ? { businessLine: line } : {}),
       sourceUrl: bidPage,
-      // What the GeM listing already states; OCR fills the rest from the bid document.
+      // What the GeM listing already states (incl. table value); OCR fills the rest from the bid document.
       known: {
         work_description: bid.title,
         gem_ref: bid.bidNumber,
         submission_mode: "Electronic",
         portal_registration: "GeM",
         ...(end.text ? { bid_submission_end: end.text } : {}),
+        ...(bidAmount && bidAmount > 0 ? { estimated_cost: String(Math.round(bidAmount)) } : {}),
       },
     });
     // The documents the bid PDF links to (ATC, BOQ, specification, buyer uploads) go on the tender too.

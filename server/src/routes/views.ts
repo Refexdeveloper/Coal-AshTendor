@@ -535,9 +535,10 @@ views.get("/tenders/:id", async (req, res) => {
     canEditFields(actor, tender.id),
     plannedOwners(tender),
   ]);
-  // A tender added from a website listing: which listing, so its documents can be opened with the portal's code here.
+  // A tender added from a website / GeM listing: keep the search-table facts (keyword, value, org) on the tender page.
   const listing = tender.source === "CRAWLER" ? await db.siteTender.findFirst({ where: { tenderId: tender.id } }).catch(() => null) : null;
   const listingSite = listing ? await db.watchSite.findUnique({ where: { id: listing.siteId } }) : null;
+  const gemListing = tender.source === "CRAWLER" && !listing ? await db.gemBid.findFirst({ where: { tenderId: tender.id } }).catch(() => null) : null;
   res.json({
     tender,
     siteTender: listing
@@ -546,9 +547,26 @@ views.get("/tenders/:id", async (req, res) => {
           tenderId: tender.id,
           portalTenderId: listing.portalTenderId,
           title: listing.title,
+          organisation: listing.organisation,
+          keyword: listing.keyword,
+          tenderValue: listing.tenderValue,
+          refNo: listing.refNo,
+          closingAt: listing.closingAt,
           nic: listingSite?.method === "NIC",
           host: listingSite?.host ?? "",
           url: listingSite ? (listingSite.method === "NIC" ? `${listingSite.url}?page=FrontEndTendersByOrganisation&service=page` : String(listing.link || listingSite.url)) : String(listing.link || ""),
+        }
+      : null,
+    gemBid: gemListing
+      ? {
+          id: gemListing.id,
+          bidNumber: gemListing.bidNumber,
+          title: gemListing.title,
+          ministry: gemListing.ministry,
+          department: gemListing.department,
+          keyword: gemListing.keyword,
+          bidValue: gemListing.bidValue,
+          endAt: gemListing.endAt,
         }
       : null,
     users: users.map(publicUser),

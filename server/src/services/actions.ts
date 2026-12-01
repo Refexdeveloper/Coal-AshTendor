@@ -752,8 +752,14 @@ export async function gemAction(actor: User, formData: FormData): Promise<Action
     if (intent === "send-line") {
       const line = formData.get("line") === "Coal" ? "Coal" : formData.get("line") === "Ash" ? "Ash" : "";
       if (!line) throw new WorkflowError("Choose Ash or Coal.");
+      const result = await gem.importGemBid(actor, bidId, [], line === "Coal" ? "COAL" : "ASH");
       await db.gemBid.update({ where: { id: bidId }, data: { sentLine: line } });
-      return { ok: `This search result is now in the ${line} list. It was not added to the pipeline.` };
+      return {
+        ok: result.already
+          ? `Already on a tender; marked for ${line}.${result.note ? ` ${result.note}` : ""}`
+          : `${result.recordId} created and sent to ${line}.`,
+        tenderId: result.tenderId,
+      };
     }
     if (intent === "ignore" || intent === "restore") {
       await db.gemBid.update({ where: { id: bidId }, data: { status: intent === "ignore" ? "IGNORED" : "NEW", error: "", ...ignoreFields(formData, actor, intent) } });
@@ -990,8 +996,14 @@ export async function siteWatchAction(actor: User, formData: FormData): Promise<
     if (intent === "send-line") {
       const line = formData.get("line") === "Coal" ? "Coal" : formData.get("line") === "Ash" ? "Ash" : "";
       if (!line) throw new WorkflowError("Choose Ash or Coal.");
+      const result = await sites.importSiteTender(actor, tenderId, [], "", line === "Coal" ? "COAL" : "ASH");
       await db.siteTender.update({ where: { id: tenderId }, data: { sentLine: line } });
-      return { ok: `This search result is now in the ${line} list. It was not added to the pipeline.` };
+      return {
+        ok: result.already
+          ? `Already on a tender; marked for ${line}.`
+          : `${result.recordId} created and sent to ${line}.`,
+        tenderId: result.tenderId,
+      };
     }
     if (intent === "ignore" || intent === "restore") {
       await db.siteTender.update({ where: { id: tenderId }, data: { status: intent === "ignore" ? "IGNORED" : "NEW", error: "", ...ignoreFields(formData, actor, intent) } });

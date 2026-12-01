@@ -271,7 +271,7 @@ const KEY_FACTS: [string, string][] = [
 ];
 const fileTone = (name: string) => (/\.pdf$/i.test(name) ? "pdf" : /\.(xlsx?|csv)$/i.test(name) ? "sheet" : /\.docx?$/i.test(name) ? "word" : "other");
 
-/** Puts a search row into the Ash or Coal list on this page. It does not create a pipeline tender. */
+/** Imports the row as a tender and sends it to the Ash or Coal pipeline. */
 function SendLine({ action, idName, id, sent }: { action: (formData: FormData) => Promise<void>; idName: string; id: string; sent?: string }) {
   return (
     <span className="site-send">
@@ -280,7 +280,8 @@ function SendLine({ action, idName, id, sent }: { action: (formData: FormData) =
           <input type="hidden" name="intent" value="send-line" />
           <input type="hidden" name={idName} value={id} />
           <input type="hidden" name="line" value={line} />
-          <button className={`btn ${line === "Coal" ? "ghost" : ""}`} type="submit" disabled={sent === line} title={`Show this search result under ${line}. It is not added to the pipeline.`}>
+          <input type="hidden" name="openTender" value="1" />
+          <button className={`btn ${line === "Coal" ? "ghost" : ""}`} type="submit" disabled={sent === line} title={`Import as a tender and send it to the ${line} team.`}>
             {sent === line ? `In ${line}` : `Send for ${line}`}
           </button>
         </form>
@@ -512,9 +513,26 @@ function TenderDetailPanel({ item, site }: { item: SiteTender; site: WatchSite |
     });
   };
 
+  const listingFacts: [string, string][] = [
+    ["Organisation", item.organisation || "—"],
+    ["Matched keyword", item.keyword || "—"],
+    ["Estimated value", valueText(item.tenderValue)],
+    ["Reference", item.refNo || item.portalTenderId || "—"],
+    ["Closes", item.closingAt ? formatWhen(item.closingAt, "Asia/Kolkata") : "—"],
+    ["Source site", site ? `${siteName(site.name)} (${site.host})` : "—"],
+  ];
+
   return (
     <div className="site-detail">
       <IgnoreDetail item={item} />
+      <dl className="site-facts mix-facts">
+        {listingFacts.map(([label, text]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
       {loading && !details ? (
         <p className="muted site-detail-wait">Reading the tender from {site?.host ?? "the portal"}…</p>
       ) : error ? (
@@ -690,6 +708,7 @@ function GemBidDetail({ bid, timeZone }: { bid: GemBid; timeZone: string }) {
     ["Ministry", bid.ministry || "—"],
     ["Department", bid.department && bid.department !== "NA" ? bid.department : "—"],
     ["Quantity", bid.quantity ?? "—"],
+    ["Estimated value", valueText(bid.bidValue)],
     ["Bid opens", bid.startAt ? formatWhen(bid.startAt, timeZone) : "—"],
     ["Bid closes", bid.endAt ? formatWhen(bid.endAt, timeZone) : "—"],
     ["Matched keyword", bid.keyword || "—"],

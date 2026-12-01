@@ -805,6 +805,9 @@ export async function importSiteTender(actor: Actor, id: string, uploads: Upload
         submission_mode: "Electronic",
         ...(site ? { portal_registration: site.host } : {}),
         ...(closingText ? { bid_submission_end: closingText } : {}),
+        ...(found.tenderValue != null && Number(found.tenderValue) > 0
+          ? { estimated_cost: String(Math.round(Number(found.tenderValue))) }
+          : {}),
       },
     });
     if (line && result.duplicate) await db.tender.update({ where: { id: result.tenderId }, data: { businessLine: line } });

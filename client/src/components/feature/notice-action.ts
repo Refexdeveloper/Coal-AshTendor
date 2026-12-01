@@ -9,9 +9,11 @@ export function useNoticeAction(page: string) {
   const navigate = useNavigate();
   const [search] = useSearchParams();
   const run = (name: string) => async (formData: FormData) => {
+    // Must read before postAction: fetch consumes the FormData body.
+    const openTender = formData.get("openTender") === "1";
     const result = await postAction(name, formData);
-    // An import that asks for it opens the new tender, where its documents and the Unfyd extract show.
-    if (!result?.error && result?.tenderId && formData.get("openTender") === "1") {
+    // Import / Send for Ash·Coal open the new tender so it is visible in the pipeline.
+    if (!result?.error && result?.tenderId && openTender) {
       navigate(`/tenders/${result.tenderId}${result.ok ? `?notice=${encodeURIComponent(result.ok)}` : ""}`);
       return;
     }

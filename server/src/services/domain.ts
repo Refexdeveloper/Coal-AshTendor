@@ -569,6 +569,11 @@ export async function createTender(
   for (const [key, value] of Object.entries(input.known ?? {})) {
     if (TENDER_FIELDS.some((field) => field.key === key)) await rememberManual(tender.id, key, value, actor);
   }
+  // Search-table value (GeM bid value / portal tender value) shows on the tender immediately.
+  const knownCost = parseInr(String(input.known?.estimated_cost ?? ""));
+  if (knownCost != null) {
+    await db.tender.update({ where: { id: tender.id }, data: { estimatedValue: knownCost } });
+  }
 
   const stored: { id: string; fileName: string; storedPath: string; pages: string[]; failed: boolean }[] = [];
   for (const item of prepared) {

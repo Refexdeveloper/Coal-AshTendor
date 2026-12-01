@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { lazy, Suspense, Fragment, useEffect, useActionState, useState, type CSSProperties } from "react";
+import { lazy, Suspense, Fragment, useEffect, useActionState, useState, useRef, type CSSProperties } from "react";
 import { documentUrl, postAction, toCalendar, useApi } from "@client/api/client";
 import { convertEmdToSdAction, taskAction } from "@client/api/actions";
 import { fxToast } from "@client/components/feature/fx";
@@ -103,7 +103,31 @@ type Data = {
   checklist: ChecklistItem[];
   plan: StagePlan;
   /** The website listing this tender was added from, when there is one. */
-  siteTender?: { id: string; tenderId: string; portalTenderId: string; title: string; nic: boolean; host: string; url: string } | null;
+  siteTender?: {
+    id: string;
+    tenderId: string;
+    portalTenderId: string;
+    title: string;
+    organisation?: string;
+    keyword?: string;
+    tenderValue?: number | string | null;
+    refNo?: string;
+    closingAt?: Date | string | null;
+    nic: boolean;
+    host: string;
+    url: string;
+  } | null;
+  /** The GeM bid this tender was added from, when there is one. */
+  gemBid?: {
+    id: string;
+    bidNumber: string;
+    title: string;
+    ministry: string;
+    department: string;
+    keyword: string;
+    bidValue?: number | string | null;
+    endAt?: Date | string | null;
+  } | null;
 };
 
 const SD_EDITORS = ["ADMIN", "ACCOUNTS", "EMD_ISB", "COORDINATOR", "DEPT_HEAD", "GROUP_CEO", "REVIEWER"];
@@ -177,18 +201,31 @@ function TenderBack() {
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
+  const anchor = useRef<HTMLButtonElement>(null);
+  const [fixed, setFixed] = useState(false);
+  useEffect(() => {
+    const node = anchor.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(([entry]) => setFixed(!entry.isIntersecting), { threshold: 0 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const goBack = () => {
+    if (from) navigate(from);
+    else if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate("/register");
+  };
   return (
-    <button
-      type="button"
-      className="tender-back"
-      onClick={() => {
-        if (from) navigate(from);
-        else if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
-        else navigate("/register");
-      }}
-    >
-      ← Back
-    </button>
+    <>
+      <button type="button" className="tender-back" ref={anchor} onClick={goBack}>
+        ← Back
+      </button>
+      {fixed ? (
+        <button type="button" className="tender-back tender-back-fixed" onClick={goBack} aria-label="Back">
+          ← Back
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -444,6 +481,33 @@ export default function TenderPage() {
             Open this tender on the website →
           </a>
         </p>
+      ) : null}
+      {data.siteTender || data.gemBid ? (
+        <section className="panel listing-facts" aria-label="Search listing">
+          <h2>From the portals search</h2>
+          <dl className="mix-facts">
+            {(data.siteTender
+              ? [
+                  ["Organisation", data.siteTender.organisation || "—"],
+                  ["Matched keyword", data.siteTender.keyword || "—"],
+                  ["Estimated value", data.siteTender.tenderValue != null && Number(data.siteTender.tenderValue) > 0 ? inr(Number(data.siteTender.tenderValue)) : "Value not given"],
+                  ["Reference", data.siteTender.refNo || data.siteTender.portalTenderId || "—"],
+                  ["Site", data.siteTender.host || "—"],
+                ]
+              : [
+                  ["Bid number", data.gemBid!.bidNumber],
+                  ["Organisation", [data.gemBid!.department, data.gemBid!.ministry].filter((part) => part && part !== "NA").join(", ") || "—"],
+                  ["Matched keyword", data.gemBid!.keyword || "—"],
+                  ["Estimated value", data.gemBid!.bidValue != null && Number(data.gemBid!.bidValue) > 0 ? inr(Number(data.gemBid!.bidValue)) : "Value not given"],
+                ]
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       ) : null}
       {readingOcr ? (
         <p className="banner warn">OCR is still running in the background. Fields will fill when Unfyd answers; you can enter them by hand meanwhile.</p>
