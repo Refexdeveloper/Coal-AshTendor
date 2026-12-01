@@ -16,9 +16,6 @@ No duplicates, no re-adding
   A company page is read again only when its text changes.
 - Exclude words and closed tenders are skipped.
 
-Setup: the OpenAI key is `OPENAI_API_KEY`, never written in code (OpenAI switches off a key pushed to GitHub).
-- Live (Cloud Run): the Cloud Build trigger's substitution variable `_OPENAI_API_KEY` (Cloud Build → Triggers → edit →
-  Substitution variables); `cloudbuild.yaml` passes it to the service on every deploy.
-- Local: `OPENAI_API_KEY=...` in this folder's `.env` (git-ignored).
-Optional: `AI_TENDER_MODEL` (default gpt-4o-mini), `AI_TENDER_SCRAPER=off` to stop it.
+Setup: OpenAI key is set manually in `ai.ts` (not from env), so live and local both run without Cloud Run env vars.
+Optional emergency stop: `AI_TENDER_SCRAPER=off`.
 Files: `ai.ts` (the two OpenAI calls), `index.ts` (the pass).
