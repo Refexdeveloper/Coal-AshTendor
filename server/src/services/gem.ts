@@ -488,9 +488,15 @@ export async function importGemBid(actor: Actor, gemBidId: string, uploads: { na
   const bid = await db.gemBid.findUnique({ where: { id: gemBidId } });
   if (!bid) throw new Error("That GeM bid is not in the list.");
   if (bid.tenderId) {
-    if (uploads.length) await attachSourceDocuments(actor, bid.tenderId, uploads, "NOTICE");
-    if (line) await db.tender.update({ where: { id: bid.tenderId }, data: { businessLine: line } });
-    return { tenderId: bid.tenderId, recordId: "", already: true, note: line ? `Sent to ${line === "COAL" ? "Coal" : "Ash"}.` : uploads.length ? "The tender file was added." : "" };
+    const existing = await db.tender.findUnique({ where: { id: bid.tenderId } });
+    if (!existing) {
+      // Tender was removed from the register — free this row so Import as tender works again.
+      await db.gemBid.update({ where: { id: bid.id }, data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
+    } else {
+      if (uploads.length) await attachSourceDocuments(actor, bid.tenderId, uploads, "NOTICE");
+      if (line) await db.tender.update({ where: { id: bid.tenderId }, data: { businessLine: line } });
+      return { tenderId: bid.tenderId, recordId: existing.recordId, already: true, note: line ? `Sent to ${line === "COAL" ? "Coal" : "Ash"}.` : uploads.length ? "The tender file was added." : "" };
+    }
   }
   const doc = JSON.parse(bid.raw || "{}") as GemDoc;
   const bidPage = gemBidPage(doc, bid.bidId);

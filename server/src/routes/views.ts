@@ -323,6 +323,8 @@ views.get("/portals", async (req, res) => {
   await sw.clearStaleSiteRuns().catch(() => undefined);
   // Live tenders only: results that have closed (or give no closing date) leave the review list.
   await sw.retireClosedResults().catch(() => undefined);
+  // Rows that still point at a deleted tender go back to To review with Import as tender.
+  await sw.healOrphanImports().catch(() => undefined);
   const sitePortal = await sw.siteWatchPortal();
   // The saved keyword list under its headings (with any keyword a person added), for the filters and the keyword box.
   const siteKeywordGroups = parseKeywordHeadings(sitePortal.keywords || "");

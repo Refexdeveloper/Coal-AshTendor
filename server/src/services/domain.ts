@@ -2610,6 +2610,13 @@ async function deleteTenderRows(tx: Tx, tenderId?: string) {
   await tx.auditLog.deleteMany(tenderId ? { where: { tenderId } } : { where: { tenderId: { not: null } } });
 }
 
+/** Clears portal / GeM search rows that pointed at this tender so Import as tender can run again. */
+async function unlinkPortalListings(tx: Tx, tenderId: string) {
+  const reset = { tenderId: "", status: "NEW", error: "", sentLine: "" };
+  await tx.gemBid.updateMany({ where: { tenderId }, data: reset });
+  await tx.siteTender.updateMany({ where: { tenderId }, data: reset });
+}
+
 /** Deletes one tender and the files, fields, tasks, costing, EMD, bids, emails, and history tied to it. */
 export async function removeTender(actor: Actor, tenderId: string) {
   requireAdmin(actor);
@@ -2617,6 +2624,7 @@ export async function removeTender(actor: Actor, tenderId: string) {
   if (!tender) throw new WorkflowError("That tender was not found.");
   const documents = await db.tenderDocument.findMany({ where: { tenderId } });
   await db.$transaction(async (tx) => {
+    await unlinkPortalListings(tx, tenderId);
     await deleteTenderRows(tx, tenderId);
     await tx.tender.delete({ where: { id: tenderId } });
   });
@@ -2685,6 +2693,8 @@ export async function removeAllTenderData(actor: Actor) {
   requireAdmin(actor);
   const documents = await db.tenderDocument.findMany();
   const removed = await db.$transaction(async (tx) => {
+    await tx.gemBid.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
+    await tx.siteTender.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
     await deleteTenderRows(tx);
     return tx.tender.deleteMany();
   });

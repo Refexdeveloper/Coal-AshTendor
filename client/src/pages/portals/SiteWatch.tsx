@@ -1171,6 +1171,7 @@ function SearchMix({
     };
     return Number(open(b)) - Number(open(a)) || b.at - a.at;
   });
+  const liveTenders = new Set(gemTenders.map((row) => row.id));
   const [openKey, setOpenKey] = useState("");
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(25);
@@ -1482,17 +1483,17 @@ function SearchMix({
                       {item.status === "IGNORED" ? <IgnoredNote item={item} /> : null}
                     </td>
                     <td className="gem-row-actions">
-                      {item.tenderId ? (
+                      {item.tenderId && liveTenders.has(item.tenderId) ? (
                         <Link className="btn ghost" to={`/tenders/${item.tenderId}`}>
                           Open tender
                         </Link>
                       ) : null}
-                      {canRun && item.status === "IMPORTED" && item.docCount === 0 && site?.method !== "NIC" ? (
+                      {canRun && item.status === "IMPORTED" && liveTenders.has(item.tenderId) && item.docCount === 0 && site?.method !== "NIC" ? (
                         <Link className="btn" to={`/tenders/${item.tenderId}`} onClick={(event) => event.stopPropagation()}>
                           Upload documents
                         </Link>
                       ) : null}
-                      {canRun && item.status === "IMPORTED" && item.docCount === 0 && site?.method === "NIC" ? (
+                      {canRun && item.status === "IMPORTED" && liveTenders.has(item.tenderId) && item.docCount === 0 && site?.method === "NIC" ? (
                         <button
                           type="button"
                           className="btn"
@@ -1505,7 +1506,7 @@ function SearchMix({
                           Get documents
                         </button>
                       ) : null}
-                      {canRun && item.status !== "IMPORTED" && !item.tenderId ? (
+                      {canRun && !(item.tenderId && liveTenders.has(item.tenderId)) ? (
                         <form action={run("site-watch")} className="site-import-form">
                           <input type="hidden" name="intent" value="import" />
                           <input type="hidden" name="siteTenderId" value={item.id} />
@@ -1596,7 +1597,7 @@ function SearchMix({
                         {tender.recordId}
                       </Link>
                     ) : null}
-                    {canRun && bid.status !== "IMPORTED" && !bid.tenderId ? (
+                    {canRun && !tender ? (
                       <form action={run("gem")} className="site-import-form">
                         <input type="hidden" name="intent" value="import" />
                         <input type="hidden" name="bidId" value={bid.id} />
@@ -1677,6 +1678,7 @@ export function SiteWatch({
   const { portal, sites, tenders, runs, running, progress, stats } = data;
   const keywordGroups = data.keywordGroups ?? [];
   const organisationFilters = data.organisationFilters ?? [];
+  const liveTenders = new Set((gem?.tenders ?? []).map((row) => row.id));
   const [heading, setHeading] = useState("");
   const [siteType, setSiteType] = useState("");
   // The Coal / Ash filter of the search-result list (the Total card's Coal and Ash counts set it).
@@ -2588,17 +2590,17 @@ export function SiteWatch({
                       {item.status === "IGNORED" ? <IgnoredNote item={item} /> : null}
                     </td>
                     <td className="gem-row-actions">
-                      {item.tenderId ? (
+                      {item.tenderId && liveTenders.has(item.tenderId) ? (
                         <Link className="btn ghost" to={`/tenders/${item.tenderId}`}>
                           Open tender
                         </Link>
                       ) : null}
-                      {canRun && item.status === "IMPORTED" && item.docCount === 0 && site?.method !== "NIC" ? (
+                      {canRun && item.status === "IMPORTED" && liveTenders.has(item.tenderId) && item.docCount === 0 && site?.method !== "NIC" ? (
                         <Link className="btn" to={`/tenders/${item.tenderId}`} onClick={(event) => event.stopPropagation()}>
                           Upload documents
                         </Link>
                       ) : null}
-                      {canRun && item.status === "IMPORTED" && item.docCount === 0 && site?.method === "NIC" ? (
+                      {canRun && item.status === "IMPORTED" && liveTenders.has(item.tenderId) && item.docCount === 0 && site?.method === "NIC" ? (
                         <button
                           type="button"
                           className="btn"
@@ -2611,7 +2613,7 @@ export function SiteWatch({
                           Get documents
                         </button>
                       ) : null}
-                      {canRun && item.status !== "IMPORTED" && !item.tenderId ? (
+                      {canRun && !(item.tenderId && liveTenders.has(item.tenderId)) ? (
                         <form action={run("site-watch")} className="site-import-form">
                           <input type="hidden" name="intent" value="import" />
                           <input type="hidden" name="siteTenderId" value={item.id} />

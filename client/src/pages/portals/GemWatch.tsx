@@ -470,7 +470,7 @@ export function GemWatch({ gem, timeZone, run, reload, canEdit, canKeywords, can
                         {tender.recordId}
                       </Link>
                     ) : null}
-                    {canRun && bid.status !== "IMPORTED" && !bid.tenderId ? (
+                    {canRun && !tender ? (
                       <form action={run("gem")} className="site-import-form">
                         <input type="hidden" name="intent" value="import" />
                         <input type="hidden" name="bidId" value={bid.id} />

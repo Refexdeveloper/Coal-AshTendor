@@ -768,6 +768,31 @@ async function sessionFiles(id: string, token: string) {
  * opened here with the portal's code (`docToken`); they are sent to Unfyd OCR like any tender upload. With no
  * documents the tender is created from the listing alone. A tender already imported gets the new documents added.
  */
+
+/** Search rows that still point at a deleted tender are put back on To review so Import as tender shows again. */
+export async function healOrphanImports() {
+  const reset = { tenderId: "", status: "NEW" as const, error: "", sentLine: "" };
+  const [gemRows, siteRows] = await Promise.all([
+    db.gemBid.findMany({ where: { tenderId: { not: "" } }, select: { id: true, tenderId: true } }),
+    db.siteTender.findMany({ where: { tenderId: { not: "" } }, select: { id: true, tenderId: true } }),
+  ]);
+  const ids = [...new Set([...gemRows, ...siteRows].map((row) => String(row.tenderId)).filter(Boolean))];
+  if (!ids.length) return 0;
+  const alive = new Set((await db.tender.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id));
+  let fixed = 0;
+  for (const row of gemRows) {
+    if (alive.has(String(row.tenderId))) continue;
+    await db.gemBid.update({ where: { id: row.id }, data: reset });
+    fixed += 1;
+  }
+  for (const row of siteRows) {
+    if (alive.has(String(row.tenderId))) continue;
+    await db.siteTender.update({ where: { id: row.id }, data: reset });
+    fixed += 1;
+  }
+  return fixed;
+}
+
 export async function importSiteTender(actor: Actor, id: string, uploads: Upload[] = [], docToken = "", line?: "ASH" | "COAL") {
   const found = await db.siteTender.findUnique({ where: { id } });
   if (!found) throw new Error("That tender is not in the list.");
@@ -775,12 +800,18 @@ export async function importSiteTender(actor: Actor, id: string, uploads: Upload
   const files = [...uploads, ...fromPortal.files];
   if (docToken && !files.length) throw new Error(`None of the portal's documents can be read for extraction${fromPortal.skipped.length ? ` (${fromPortal.skipped.join(", ")})` : ""}. Download them and upload the PDF instead.`);
   if (found.tenderId) {
-    if (files.length) {
-      await addDocuments(actor, found.tenderId as string, files, "NOTICE");
-      await db.siteTender.update({ where: { id }, data: { error: "" } });
+    const existing = await db.tender.findUnique({ where: { id: found.tenderId as string } });
+    if (!existing) {
+      // Tender was removed from the register — free this row so Import as tender works again.
+      await db.siteTender.update({ where: { id }, data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
+    } else {
+      if (files.length) {
+        await addDocuments(actor, found.tenderId as string, files, "NOTICE");
+        await db.siteTender.update({ where: { id }, data: { error: "" } });
+      }
+      if (line) await db.tender.update({ where: { id: found.tenderId }, data: { businessLine: line } });
+      return { tenderId: found.tenderId as string, recordId: existing.recordId, already: true, files: files.length, skipped: fromPortal.skipped, sourceUrl: "" };
     }
-    if (line) await db.tender.update({ where: { id: found.tenderId }, data: { businessLine: line } });
-    return { tenderId: found.tenderId as string, recordId: "", already: true, files: files.length, skipped: fromPortal.skipped, sourceUrl: "" };
   }
   const site = await db.watchSite.findUnique({ where: { id: found.siteId } });
   const buyer = String(found.organisation || site?.name || "").split(" › ")[0];
