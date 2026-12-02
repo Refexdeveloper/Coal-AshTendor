@@ -12,7 +12,9 @@ import { Icon, PlantArt } from "@client/pages/executive/ExecutiveView";
 import { BarList, Glyph, HEALTH, ImportPanel, SelectFilter, SplitBar, day, type Health } from "@client/pages/bonds/Bonds";
 import { BgDocUploader } from "./BgDocuments";
 import { AddGuaranteeForm } from "./AddGuarantee";
+import { bankOptionLabel, bankSelectOptions, canonicalBank } from "./banks";
 import { inr, inrFull } from "@client/utils/money";
+import { downloadXlsx } from "@client/utils/xlsx";
 
 type Data = { guarantees: BankGuarantee[]; docCounts: Record<string, number>; canImport: boolean; canAdd?: boolean; importedAt: Date | null };
 
@@ -47,6 +49,31 @@ export function enrich(bg: BankGuarantee, today: Date) {
   return { ...bg, amendmentList: amendments, extraFields: extra, current: { amount, expiry, claim }, chargesTotal, stampTotal, days, health };
 }
 export type Row = ReturnType<typeof enrich>;
+
+/** DD-MM-YYYY for Excel columns that match the BG register sheet. */
+const excelDay = (date: Date | null | undefined) => {
+  if (!date) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("day")}-${pick("month")}-${pick("year")}`;
+};
+
+function exportBgExcel(rows: Row[]) {
+  const header = ["S No.", "Particulars", "Issuance Bank", "BG Number", "BG Issue Date", "Expiry Dt.", "Claim Dt.", "Amount", "Type - EMD/PBG/APBG"];
+  const body = rows.map((row, index) => [
+    row.serialNo ?? index + 1,
+    row.beneficiary || "",
+    row.bank || "",
+    row.bgNumber || "",
+    excelDay(row.issueDate),
+    excelDay(row.current.expiry),
+    excelDay(row.current.claim),
+    row.current.amount ?? "",
+    row.bgType || "",
+  ]);
+  const stamp = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  downloadXlsx(`bank-guarantees-${stamp}.xlsx`, [{ name: "Bank guarantees", rows: [header, ...body], styles: ["h"], freezeHeader: true }]);
+}
 
 const sum = (rows: Row[], pick: (row: Row) => number | null) => rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
 
@@ -152,10 +179,12 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
   const card = CARD_ROWS[filter.card];
   const needle = filter.q.trim().toLowerCase();
   const distinct = (pick: (row: Row) => string) => [...new Set(everyBg.map(pick).filter(Boolean))].sort().map((value) => ({ value, label: value }));
+  const bankFilter = canonicalBank(filter.bank);
+  const bankOptions = bankSelectOptions(everyBg.map((row) => row.bank).filter(Boolean));
   const listed = rows
     .filter((row) => !card || card.match(row))
     .filter((row) => !filter.type || row.bgType === filter.type)
-    .filter((row) => !filter.bank || row.bank === filter.bank)
+    .filter((row) => !bankFilter || canonicalBank(row.bank) === bankFilter)
     .filter((row) => !filter.margin || row.marginMoney === filter.margin)
     .filter((row) => !filter.beneficiary || row.beneficiary === filter.beneficiary)
     .filter((row) => !filter.health || row.health === filter.health)
@@ -171,11 +200,11 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
   const shown = listed.slice(0, allRows ? listed.length : 12);
 
   const chips = [
-    filter.period && filter.period !== "all" ? { key: "period", text: `${byExpiry ? "Expiring" : "Issued"}: ${period.label}` } : null,
+    filter.period && filter.period !== "all" ? { key: "period", text: `${byExpiry ? "Expiring" : "Issue date"}: ${period.label}` } : null,
     filter.basis ? { key: "basis", text: "Date by: Expiry" } : null,
     card ? { key: "card", text: `Card: ${card.label}` } : null,
     filter.type ? { key: "type", text: `Type: ${filter.type}` } : null,
-    filter.bank ? { key: "bank", text: `Bank: ${filter.bank}` } : null,
+    filter.bank ? { key: "bank", text: `Bank: ${bankOptionLabel(filter.bank)}` } : null,
     filter.margin ? { key: "margin", text: `Margin: ${filter.margin}` } : null,
     filter.beneficiary ? { key: "beneficiary", text: `Beneficiary: ${filter.beneficiary}` } : null,
     filter.health ? { key: "health", text: `Expiry: ${HEALTH[filter.health as Health]?.label ?? filter.health}` } : null,
@@ -221,6 +250,9 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
               {adding ? "Close" : "Add BG"}
             </button>
           ) : null}
+          <button type="button" className="dk-btn" disabled={!listed.length} onClick={() => exportBgExcel(listed)} title="Download the filtered list as Excel">
+            Export Excel
+          </button>
           {data.canImport ? (
             <>
               <button type="button" className={`dk-btn${uploadingDocs ? " is-on" : ""}`} onClick={() => setUploadingDocs((value) => !value)}>
@@ -307,10 +339,10 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
         <div className="dk-filter">
           <span>Date by</span>
           <div className="seg">
-            <button type="button" className={byExpiry ? "" : "is-on"} onClick={() => removeChip("basis")}>
-              Issued
+            <button type="button" className={byExpiry ? "" : "is-on"} onClick={() => removeChip("basis")} title="Filter the list by BG issue date">
+              Issue date
             </button>
-            <button type="button" className={byExpiry ? "is-on" : ""} onClick={() => setFilter("basis", "expiry")}>
+            <button type="button" className={byExpiry ? "is-on" : ""} onClick={() => setFilter("basis", "expiry")} title="Filter the list by expiry date">
               Expiry
             </button>
           </div>
@@ -327,7 +359,7 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
           </div>
         </div>
         )}
-        <SelectFilter label="Bank" value={filter.bank} allLabel="All banks" options={distinct((row) => row.bank)} onChange={(value) => setFilter("bank", value)} />
+        <SelectFilter label="Bank" value={bankFilter} allLabel="All banks" options={bankOptions} onChange={(value) => setFilter("bank", value)} />
         <SelectFilter label="Margin money" value={filter.margin} allLabel="Any margin" options={distinct((row) => row.marginMoney)} onChange={(value) => setFilter("margin", value)} />
         <SelectFilter label="Beneficiary" value={filter.beneficiary} allLabel="All beneficiaries" options={distinct((row) => row.beneficiary)} onChange={(value) => setFilter("beneficiary", value)} />
         <SelectFilter
@@ -370,7 +402,7 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
         <div className="dk-showing">
           <p>
             Showing <b>{listed.length}</b> of {everyBg.length} guarantees · {inr(sum(listed, (row) => row.current.amount))}
-            {period.from ? ` · ${byExpiry ? "expiring" : "issued"} ${period.detail}` : ""}
+            {period.from ? ` · ${byExpiry ? "expiring" : "issue date"} ${period.detail}` : ""}
           </p>
           <button type="button" className="dk-link" onClick={resetFilters} disabled={!chips.length && !draft}>
             <Icon name="reset" />
@@ -391,6 +423,9 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
                 {listed.length} guarantee{listed.length === 1 ? "" : "s"} · {card?.sort === "charges" ? "highest charges first" : card?.sort === "stamp" ? "highest stamp duty first" : "soonest expiry first"} · click a row to open its full details
               </p>
             </div>
+            <button type="button" className="dk-ghost" disabled={!listed.length} onClick={() => exportBgExcel(listed)} title="Download this list as Excel">
+              Export Excel
+            </button>
             {card ? (
               <Link className="dk-ghost" to={allHref} preventScrollReset>
                 All guarantees
@@ -412,7 +447,9 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
                   <th>Bank</th>
                   <th className="num">Current amount</th>
                   <th>BG number</th>
+                  <th>Issue date</th>
                   <th>Expiry</th>
+                  <th>Claim date</th>
                   <th>Status</th>
                   <th className="act">Open</th>
                 </tr>
@@ -420,7 +457,7 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
               <tbody>
                 {shown.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="dk-empty">
+                    <td colSpan={11} className="dk-empty">
                       No guarantees match these filters.
                     </td>
                   </tr>
@@ -450,8 +487,14 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
                           </small>
                         </td>
                         <td>
-                          {row.bank || "—"}
-                          <small className="muted bonds-ref">{row.marginMoney}</small>
+                          {row.bank ? (
+                            <>
+                              <span title={row.bank}>{bankOptionLabel(row.bank)}</span>
+                              <small className="muted bonds-ref">{row.marginMoney}</small>
+                            </>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="num">
                           <b title={inrFull(row.current.amount)}>{inr(row.current.amount)}</b>
@@ -465,10 +508,12 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
                             </small>
                           ) : null}
                         </td>
+                        <td>{day(row.issueDate)}</td>
                         <td>
                           {day(row.current.expiry)}
                           {row.days != null && row.days >= 0 && row.days <= 90 ? <small className={row.days <= 30 ? "text-bad" : "muted"}> · {row.days}d</small> : null}
                         </td>
+                        <td>{day(row.current.claim)}</td>
                         <td>
                           <span className={`dk-pill ${HEALTH[row.health].tone}`}>{HEALTH[row.health].label}</span>
                         </td>
@@ -505,7 +550,21 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
       </div>
 
       <div className="bonds-grid">
-        <BarList title="Exposure by bank" note="Current value of guarantees with each bank" icon="rupee" rows={group(rows, (row) => row.bank)} tone="pb" onPick={(value) => pick("bank", value)} />
+        <BarList
+          title="Exposure by bank"
+          note="Current value of guarantees with each bank"
+          icon="rupee"
+          rows={group(rows, (row) => canonicalBank(row.bank) || row.bank).map((item) => ({
+            ...item,
+            label: item.label === "Not given" ? item.label : bankOptionLabel(item.label),
+          }))}
+          tone="pb"
+          onPick={(value) => {
+            // Bar shows "CODE — Full name"; filter must use the full bank name.
+            const match = bankOptions.find((bank) => bank.label === value || bank.value === value);
+            pick("bank", match?.value ?? canonicalBank(value) || value);
+          }}
+        />
         <BarList title="Exposure by beneficiary" note="Who the guarantees are in favour of" icon="shield" rows={group(rows, (row) => row.beneficiary)} tone="emd" onPick={(value) => pick("beneficiary", value)} />
       </div>
     </div>

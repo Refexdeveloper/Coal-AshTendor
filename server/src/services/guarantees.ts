@@ -236,11 +236,24 @@ export async function setGuaranteeStatus(actor: { id: string; name: string; role
   });
   return { bgNumber: String(current.bgNumber ?? ""), bgStatus };
 }
+/** Keep the three issuance banks under one full name each so filters stay separated. */
+const BG_BANKS: { code: string; name: string }[] = [
+  { code: "HDFC", name: "HDFC Bank Limited" },
+  { code: "IOB", name: "Indian Overseas Bank" },
+  { code: "UBI", name: "Union Bank of India" },
+];
+function bankOf(value: FormDataEntryValue | null) {
+  const text = textOf(value);
+  if (!text) return "";
+  const known = BG_BANKS.find((bank) => bank.name.toLowerCase() === text.toLowerCase() || bank.code.toLowerCase() === text.toLowerCase());
+  return known?.name ?? text;
+}
+
 function guaranteeFields(formData: FormData, amendments: Amendment[], currentType = "") {
   const last = amendments[amendments.length - 1];
   return {
     bgType: bgTypeOf(formData.get("bgType"), currentType),
-    bank: textOf(formData.get("bank")),
+    bank: bankOf(formData.get("bank")),
     marginMoney: textOf(formData.get("marginMoney")),
     beneficiary: textOf(formData.get("beneficiary")),
     site: textOf(formData.get("site")),

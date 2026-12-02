@@ -4,6 +4,7 @@ import type { ActionState } from "@client/api/action-state";
 import { Submit } from "@client/components/base/submit";
 import type { BankGuarantee, BgAmendment, BgClosure } from "@client/lib/types";
 import { Icon } from "@client/pages/executive/ExecutiveView";
+import { bankSelectOptions, canonicalBank } from "./banks";
 
 /** A blank amendment row. The key only keeps React from reusing the inputs after one is removed. */
 let nextRow = 1;
@@ -98,6 +99,8 @@ export function AddGuaranteeForm({ onDone, defaultType = "PBG", guarantee, hideE
   }, null as ActionState);
   const known = guarantee?.bgType === "APBG" || guarantee?.bgType === "EMD" || guarantee?.bgType === "PBG";
   const type = known ? guarantee?.bgType : defaultType === "APBG" || defaultType === "EMD" ? defaultType : "PBG";
+  const bankOptions = bankSelectOptions(guarantee?.bank ? [guarantee.bank] : []);
+  const bankValue = canonicalBank(guarantee?.bank ?? "") || "";
 
   useEffect(() => {
     if (editing) document.getElementById("edit-bg")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -135,7 +138,16 @@ export function AddGuaranteeForm({ onDone, defaultType = "PBG", guarantee, hideE
         </label>
         <label>
           Issuing bank
-          <input name="bank" defaultValue={guarantee?.bank ?? ""} placeholder="Bank name" />
+          <select name="bank" required defaultValue={bankValue}>
+            <option value="" disabled>
+              Select bank
+            </option>
+            {bankOptions.map((bank) => (
+              <option key={bank.value} value={bank.value}>
+                {bank.label}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Beneficiary
