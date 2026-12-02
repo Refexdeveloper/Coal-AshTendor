@@ -2900,6 +2900,9 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .gem-res-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .gem-res-pill { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1ede9; color: #6b5f57; }
 .gem-res-pill.good { background: #e3f1e6; color: #24683a; }
+.gem-res-pill.bad { background: #fbe6e3; color: #a3352a; }
+.gem-res-save { margin: 8px 0 12px; }
+.gem-res-save label.btn { cursor: pointer; }
 .gem-res-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 16px; margin: 0 0 12px; }
 .gem-res-facts dt { font-size: 12px; color: var(--muted, #8a7f78); }
 .gem-res-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }

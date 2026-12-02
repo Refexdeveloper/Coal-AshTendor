@@ -7,6 +7,7 @@ import OpenAI from "openai";
  * Both answer as JSON that follows a strict schema, so nothing is parsed out of free text.
  *
  * OpenAI key is set manually in this file — not from env / .env — so production works without Cloud Run secrets.
+ * If expand-row / search returns 401, paste a fresh key from https://platform.openai.com/account/api-keys here.
  */
 const OPENAI_API_KEY =
   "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";
@@ -14,10 +15,12 @@ const OPENAI_API_KEY =
 export const AI_MODEL = "gpt-4o-mini";
 
 let client: OpenAI | null = null;
+/** Set after OpenAI returns 401 so expand-row / search stop retrying a rejected key. */
+let keyRejected = false;
 const api = () => (client ??= new OpenAI({ apiKey: OPENAI_API_KEY, timeout: 120_000, maxRetries: 2 }));
 
-/** Always on — key is hardcoded above; no env switch can turn the live AI search off. */
-export const aiConfigured = () => true;
+/** Always on — key is hardcoded above; turns off only after a 401 until the process restarts with a new key. */
+export const aiConfigured = () => Boolean(OPENAI_API_KEY) && !keyRejected;
 const BUSINESS = `You screen Indian public and private tender listings for Refex Industries' Coal & Ash business.
 Relevant work (say "Ash"): fly ash / bottom ash / pond ash lifting, loading, transportation, disposal, utilisation or sale;
 ash pond / ash dyke work, ash handling, ash evacuation, ash mound, ash for road or mine filling.
@@ -34,19 +37,29 @@ nor are auctions of damaged stock.`;
 const system = (keywords: string) => `${BUSINESS}\n\nThe team's own search keywords, by heading:\n${keywords}`;
 
 async function ask<T>(keywords: string, user: string, name: string, schema: Record<string, unknown>): Promise<T> {
-  const completion = await api().chat.completions.create({
-    model: AI_MODEL,
-    temperature: 0,
-    messages: [
-      { role: "system", content: system(keywords) },
-      { role: "user", content: user },
-    ],
-    response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
-  });
-  const message = completion.choices[0]?.message;
-  if (message?.refusal) throw new Error(`The AI declined: ${message.refusal}`);
-  if (!message?.content) throw new Error("The AI gave no answer.");
-  return JSON.parse(message.content) as T;
+  if (!aiConfigured()) throw new Error("OpenAI is not configured.");
+  try {
+    const completion = await api().chat.completions.create({
+      model: AI_MODEL,
+      temperature: 0,
+      messages: [
+        { role: "system", content: system(keywords) },
+        { role: "user", content: user },
+      ],
+      response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
+    });
+    const message = completion.choices[0]?.message;
+    if (message?.refusal) throw new Error(`The AI declined: ${message.refusal}`);
+    if (!message?.content) throw new Error("The AI gave no answer.");
+    return JSON.parse(message.content) as T;
+  } catch (error) {
+    const raw = error instanceof Error ? error.message : String(error);
+    if (/401|Incorrect API key|invalid.?api.?key|authentication/i.test(raw)) {
+      keyRejected = true;
+      throw new Error("Incorrect OpenAI API key. Paste a fresh key in server/src/services/ai-tender-scraper/ai.ts and redeploy.");
+    }
+    throw error;
+  }
 }
 
 export type TitleVerdict = { i: number; line: "Coal" | "Ash"; reason: string };

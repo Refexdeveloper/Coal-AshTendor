@@ -25,7 +25,33 @@ export type GemResult = {
   pages: GemResultPage[];
   note: string;
   checkedAt: string;
+  /** GeM refused the automatic check (its bot protection or a dropped connection). */
+  blocked?: boolean;
+  /** "saved": the pages come from a result page someone saved from GeM in their own browser. */
+  source?: "gem" | "saved";
+  savedBy?: string;
 };
+
+/** GeM answered with its bot-protection challenge, or closed the connection, instead of the page. */
+export class GemBlockedError extends Error {}
+
+const BLOCKED_NOTE =
+  "GeM blocked the automatic check (it limits requests from servers). Open the result on GeM in your browser, save the page (Ctrl/Cmd + S, \"Webpage, HTML only\") and upload it here to show the results.";
+
+/** GeM's bot protection serves a script challenge page in place of the real one. */
+export const isChallenge = (html: string) => /TSPD|window\["bobcmn"\]|window\["failureConfig"\]/.test(html) && !/panel-heading/.test(html);
+
+async function gemText(url: string, init: RequestInit = {}) {
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, headers: { "User-Agent": UA, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(30000) });
+  } catch (error) {
+    throw new GemBlockedError(`GeM did not answer: ${error instanceof Error ? (error.cause instanceof Error ? error.cause.message : error.message) : String(error)}`);
+  }
+  const text = await response.text();
+  if (isChallenge(text)) throw new GemBlockedError("GeM answered with its bot-protection page instead of the bid page.");
+  return { response, text };
+}
 
 type Doc = Record<string, unknown[]>;
 const one = (doc: Doc, key: string) => (Array.isArray(doc[key]) ? doc[key][0] : undefined) as string | number | undefined;
@@ -101,9 +127,8 @@ export function parseResultPage(html: string): GemSection[] {
 }
 
 async function session() {
-  const response = await fetch(`${BASE}/all-bids`, { headers: { "User-Agent": UA } });
+  const { response, text: html } = await gemText(`${BASE}/all-bids`);
   if (!response.ok) throw new Error(`GeM answered ${response.status}.`);
-  const html = await response.text();
   const token = /'csrf_bd_gem_nk':\s*'([a-f0-9]+)'/.exec(html)?.[1];
   if (!token) throw new Error("GeM changed its bid search page: the form token was not found.");
   const cookies = (response.headers.getSetCookie?.() ?? []).map((line) => line.split(";")[0]).join("; ");
@@ -123,14 +148,19 @@ async function searchAs({ token, cookies }: { token: string; cookies: string }, 
     param: { searchBid: bidNumber, searchType: "fullText" },
     filter: { bidStatusType, byType: "all", highBidValue: "", byEndDate: { from: "", to: "" }, sort: "Bid-Start-Date-Latest" },
   };
-  const response = await fetch(`${BASE}/all-bids-data`, {
+  const { response, text } = await gemText(`${BASE}/all-bids-data`, {
     method: "POST",
-    headers: { "User-Agent": UA, "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/x-www-form-urlencoded", Cookie: cookies },
+    headers: { "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/x-www-form-urlencoded", Cookie: cookies },
     body: new URLSearchParams({ payload: JSON.stringify(payload), csrf_bd_gem_nk: token }),
   });
   if (response.status === 404) return []; // GeM's answer when nothing matches
   if (!response.ok) throw new Error(`GeM bid status search answered ${response.status}.`);
-  const data = (await response.json()) as { code?: number; response?: { response?: { docs: Doc[] } } };
+  let data: { code?: number; response?: { response?: { docs: Doc[] } } };
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new GemBlockedError("GeM's bid search did not answer with bid data.");
+  }
   return data.code === 200 ? (data.response?.response?.docs ?? []) : [];
 }
 
@@ -142,9 +172,11 @@ function resultPath(doc: Doc) {
 
 async function readPage(doc: Doc, kind: GemResultPage["kind"]): Promise<GemResultPage> {
   const url = `${BASE}${resultPath(doc)}`;
-  const response = await fetch(url, { headers: { "User-Agent": UA } });
+  const { response, text } = await gemText(url);
   if (!response.ok) throw new Error(`GeM result page answered ${response.status}.`);
-  return { kind, bidNumber: String(one(doc, "b_bid_number") ?? ""), url, sections: parseResultPage(await response.text()) };
+  const sections = parseResultPage(text);
+  if (!sections.length) throw new GemBlockedError("GeM's result page came back without the bid details.");
+  return { kind, bidNumber: String(one(doc, "b_bid_number") ?? ""), url, sections };
 }
 
 const endText = (value: unknown) => {
@@ -183,11 +215,90 @@ function stageOf(pages: GemResultPage[]) {
   return "Bids opened, evaluation in progress";
 }
 
+async function savedResult(bidNumber: string): Promise<GemResult | null> {
+  const row = await db.gemResultSave.findUnique({ where: { bidNumber } }).catch(() => null);
+  if (!row) return null;
+  try {
+    return { ...(JSON.parse(String(row.result)) as GemResult), source: "saved", savedBy: String(row.savedByName ?? "") };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Results for a GeM bid number. GeM is read live; when GeM blocks the check, or has nothing newer than a page someone
+ * saved from GeM by hand, the saved page is shown instead.
+ */
 export async function gemResultForNumber(number: string, refresh = false): Promise<GemResult> {
   const bidNumber = number.toUpperCase();
   const kept = cache.get(bidNumber);
   if (kept && !refresh && Date.now() - new Date(kept.checkedAt).getTime() < CACHE_MS) return kept;
+  const saved = await savedResult(bidNumber);
+  if (saved?.published && saved.status === "Financial results published" && !refresh) return saved;
+  let live: GemResult;
+  try {
+    live = await liveResult(bidNumber);
+  } catch (error) {
+    if (!(error instanceof GemBlockedError)) throw error;
+    console.warn("GeM result check blocked", bidNumber, error.message);
+    if (saved) return { ...saved, blocked: true };
+    return {
+      bidNumber,
+      found: false,
+      published: false,
+      status: "GeM blocked the automatic check",
+      endsAt: "",
+      statusUrl: `${BASE}/all-bids`,
+      pages: [],
+      note: BLOCKED_NOTE,
+      checkedAt: new Date().toISOString(),
+      blocked: true,
+    };
+  }
+  if (saved?.published && !live.published) return saved;
+  cache.set(bidNumber, live);
+  return live;
+}
 
+/** A result page someone saved from GeM (the HTML of bidplus.gem.gov.in/bidding/bid/getBidResultView/…), kept for the bid. */
+export async function saveResultPage(number: string, html: string, savedByName: string): Promise<GemResult> {
+  const bidNumber = number.toUpperCase();
+  if (!html.trim()) throw new Error("The file is empty.");
+  if (isChallenge(html)) throw new Error("This is GeM's bot-protection page, not the result. Open the result in your browser, wait for it to load, then save it.");
+  const sections = parseResultPage(html);
+  if (!sections.length) throw new Error("This is not a GeM bid result page: the BID DETAILS / TECHNICAL / FINANCIAL EVALUATION sections were not found.");
+  const numbers = [...new Set([...cellText(html).matchAll(new RegExp(GEM_NUMBER, "gi"))].map((match) => match[0].toUpperCase()))];
+  const own = sections.map((section) => GEM_NUMBER.exec(section.title)?.[0]?.toUpperCase()).find(Boolean) ?? numbers[0] ?? "";
+  if (own && own !== bidNumber && !numbers.includes(bidNumber) && !/\/R\//.test(own))
+    throw new Error(`This result page is for ${own}, not ${bidNumber}.`);
+  const kind: GemResultPage["kind"] = own && own !== bidNumber && /\/R\//.test(own) ? "Reverse auction" : "Bid";
+  const url = /saved from url=\(\d+\)(https?:\/\/[^\s>]+)/.exec(html)?.[1] ?? /<link[^>]+rel="canonical"[^>]+href="([^"]+)"/i.exec(html)?.[1] ?? "";
+  const page: GemResultPage = { kind, bidNumber: kind === "Bid" ? bidNumber : own, url: /^https:\/\/bidplus\.gem\.gov\.in\//.test(url) ? url : "", sections };
+
+  const before = await savedResult(bidNumber);
+  const pages = [...(before?.pages ?? []).filter((kept) => !(kept.kind === page.kind && kept.bidNumber === page.bidNumber)), page].sort((a, b) =>
+    a.kind === b.kind ? 0 : a.kind === "Bid" ? -1 : 1,
+  );
+  const status = stageOf(pages);
+  const endsAt = sections.flatMap((section) => section.fields).find((field) => field.label === "Bid End Date / Time")?.value ?? "";
+  const result: GemResult = {
+    bidNumber,
+    found: true,
+    published: /published/.test(status),
+    status,
+    endsAt,
+    statusUrl: `${BASE}/all-bids`,
+    pages,
+    note: "",
+    checkedAt: new Date().toISOString(),
+  };
+  const data = { result: JSON.stringify(result), savedByName: savedByName.slice(0, 190), savedAt: new Date() };
+  await db.gemResultSave.upsert({ where: { bidNumber }, create: { bidNumber, ...data }, update: data });
+  cache.delete(bidNumber);
+  return { ...result, source: "saved", savedBy: savedByName };
+}
+
+async function liveResult(bidNumber: string): Promise<GemResult> {
   const docs = await statusSearch(bidNumber);
   const bid = docs.find((doc) => String(one(doc, "b_bid_number") ?? "").toUpperCase() === bidNumber);
   const result: GemResult = {
@@ -222,6 +333,5 @@ export async function gemResultForNumber(number: string, refresh = false): Promi
           ? "The buyer has opened the bids. GeM lists the sellers and their status once the technical evaluation is done."
           : "The bid has closed; GeM shows results once the buyer opens and evaluates the bids.";
   }
-  cache.set(bidNumber, result);
   return result;
 }

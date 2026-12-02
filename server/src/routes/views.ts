@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
+import multer from "multer";
 import { ssoStatus } from "../services/refexone";
 import { directoryConfigured, lastSync, syncSchedule } from "../services/refexone-directory";
 import type { Calendar } from "../utils/calendar";
@@ -256,6 +257,35 @@ views.get("/gem-bids/:id/result", async (req, res) => {
   } catch (error) {
     res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
   }
+});
+
+// A GeM result page saved from GeM in the person's own browser (GeM blocks the server's automatic check at times).
+const resultUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, fieldSize: 8 * 1024 * 1024, files: 1 } }).single("file");
+async function saveGemPage(req: Request, res: Response, bidNumber: string) {
+  const { saveResultPage } = await import("../services/gem-result");
+  const html = req.file ? req.file.buffer.toString("utf8") : String(req.body?.html ?? "");
+  try {
+    res.json(await saveResultPage(bidNumber, html, req.actor?.name ?? ""));
+  } catch (error) {
+    res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+  }
+}
+views.post("/tenders/:id/gem-result/page", resultUpload, async (req, res) => {
+  const { gemNumberOf } = await import("../services/gem-result");
+  const bidNumber = await gemNumberOf(String(req.params.id));
+  if (!bidNumber) {
+    res.status(404).json({ error: "This tender has no GeM bid number." });
+    return;
+  }
+  await saveGemPage(req, res, bidNumber);
+});
+views.post("/gem-bids/:id/result/page", resultUpload, async (req, res) => {
+  const bid = await db.gemBid.findUnique({ where: { id: req.params.id } });
+  if (!bid) {
+    res.status(404).json({ error: "GeM bid not found" });
+    return;
+  }
+  await saveGemPage(req, res, String(bid.bidNumber));
 });
 
 views.get("/site-tenders/:id/details", async (req, res) => {

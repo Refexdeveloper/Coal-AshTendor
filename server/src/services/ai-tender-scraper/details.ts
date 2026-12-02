@@ -14,6 +14,16 @@ const UA = "Mozilla/5.0 (compatible; CoalAshTenderWatch/1.0; +https://refex.co.i
 const TEXT_LIMIT = 40_000;
 const FILE = /\.(pdf|docx?|xlsx?|zip|rar)(\?|#|$)/i;
 
+/** User-facing note when OpenAI fails — never echo the API key. */
+function aiReadNote(error: unknown) {
+  const raw = error instanceof Error ? error.message : String(error);
+  if (/401|incorrect api key|invalid.?api.?key|authentication|Paste a fresh key/i.test(raw)) {
+    return "AI reading is unavailable — paste a fresh OpenAI key in ai-tender-scraper/ai.ts and redeploy. Dates and links from the page are shown below.";
+  }
+  const safe = raw.replace(/sk-[a-zA-Z0-9_-]{8,}/g, "sk-…").slice(0, 220);
+  return `The AI could not read this tender (${safe}).`;
+}
+
 export type PageDocument = { name: string; description: string; sizeKb: string; type: string; href: string };
 export type PageDetails = { fields: [string, string][]; documents: { section: string; items: PageDocument[] }[]; note: string };
 
@@ -109,7 +119,7 @@ export async function pageTenderDetails(row: Row, site: { url: string }): Promis
         found.push({ name: labelOf(doc.name, href), href, type: "" });
       }
     } catch (error) {
-      note = `The AI could not read this tender (${error instanceof Error ? error.message : String(error)}).`;
+      note = aiReadNote(error);
     }
   } else if (!text && !isPdf) {
     note = "The website gave no text to read. Open the tender on the website for its documents.";

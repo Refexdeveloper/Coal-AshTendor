@@ -514,3 +514,14 @@ CREATE TABLE IF NOT EXISTS `BondDocument` (
   KEY `BondDocument_bondKey_idx` (`bondKey`),
   KEY `BondDocument_sha256_idx` (`sha256`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- GeM result pages a person saved from GeM in their own browser, kept for when GeM blocks the automatic check.
+CREATE TABLE IF NOT EXISTS `GemResultSave` (
+  `id` VARCHAR(191) NOT NULL,
+  `bidNumber` VARCHAR(191) NOT NULL,
+  `result` LONGTEXT NOT NULL,
+  `savedByName` VARCHAR(191) NOT NULL DEFAULT '',
+  `savedAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `GemResultSave_bidNumber_key` (`bidNumber`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

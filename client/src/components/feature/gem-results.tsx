@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiGet } from "@client/api/client";
+import { apiGet, apiPost } from "@client/api/client";
 
 type GemTable = { title: string; columns: string[]; rows: string[][] };
 type GemSection = { title: string; fields: { label: string; value: string }[]; tables: GemTable[] };
@@ -14,6 +14,9 @@ type GemResult = {
   pages: GemResultPage[];
   note: string;
   checkedAt: string | Date;
+  blocked?: boolean;
+  source?: "gem" | "saved";
+  savedBy?: string;
 };
 
 export const GEM_NUMBER = /GEM\/\d{4}\/[BR]\/\d+/i;
@@ -82,15 +85,53 @@ function ResultTable({ table }: { table: GemTable }) {
   );
 }
 
+/** Upload a result page saved from GeM in the person's own browser, for when GeM blocks the server's check. */
+function SavePage({ path, onSaved }: { path: string; onSaved: (data: GemResult) => void }) {
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const send = (form: FormData) => {
+    setState({ busy: true });
+    apiPost<GemResult>(path, form)
+      .then((data) => {
+        setState({ busy: false });
+        onSaved(data);
+      })
+      .catch((error: unknown) => setState({ busy: false, error: error instanceof Error ? error.message : String(error) }));
+  };
+  return (
+    <div className="gem-res-save">
+      <label className="btn ghost">
+        {state.busy ? "Reading…" : "Upload result page from GeM"}
+        <input
+          type="file"
+          accept=".html,.htm,text/html"
+          hidden
+          disabled={state.busy}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            const form = new FormData();
+            form.append("file", file);
+            send(form);
+          }}
+        />
+      </label>
+      <span className="muted"> Open the result on GeM, press Ctrl/Cmd + S and choose “Webpage, HTML only”, then upload that file.</span>
+      {state.error ? <p className="text-bad">{state.error}</p> : null}
+    </div>
+  );
+}
+
 /**
  * GeM bid results for a tender in the pipeline: the technical evaluation (sellers that took part and who qualified)
  * and the financial evaluation (prices and L1, L2… ranks), read from GeM's public result page.
  */
 export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = false }: { tenderId?: string; gemBidId?: string; onSummary?: (summary: GemSummary) => void; onlyPublished?: boolean }) {
   const [state, setState] = useState<{ loading: boolean; data?: GemResult | null; error?: string }>({ loading: true });
+  const base = gemBidId ? `/gem-bids/${gemBidId}/result` : `/tenders/${tenderId}/gem-result`;
   const load = (refresh = false) => {
     setState((current) => ({ ...current, loading: true, error: undefined }));
-    apiGet<GemResult | null>(`${gemBidId ? `/gem-bids/${gemBidId}/result` : `/tenders/${tenderId}/gem-result`}${refresh ? "?refresh=1" : ""}`)
+    apiGet<GemResult | null>(`${base}${refresh ? "?refresh=1" : ""}`)
       .then((data) => {
         setState({ loading: false, data });
         onSummary?.(summariseGem(data));
@@ -104,7 +145,8 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
 
   const data = state.data;
   const summary = data ? summariseGem(data) : null;
-  if (onlyPublished && (state.loading || !summary?.technical)) return null;
+  // A tender page shows GeM results only once published, or when GeM blocked the check so someone can upload the page.
+  if (onlyPublished && (state.loading || (!summary?.technical && !data?.blocked))) return null;
   if (!state.loading && !state.error && data === null)
     return (
       <section className="gem-res gem-res-none">
@@ -113,6 +155,11 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
       </section>
     );
   const checked = data ? new Date(data.checkedAt) : null;
+  const saved = (next: GemResult) => {
+    setState({ loading: false, data: next });
+    onSummary?.(summariseGem(next));
+  };
+  const gemLink = data?.pages.find((page) => page.url)?.url;
 
   return (
     <section className="gem-res">
@@ -121,13 +168,14 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
           <h3>GeM bid results</h3>
           <span className="muted">
             {data?.bidNumber ?? "Looking up the GeM bid…"}
-            {checked ? ` · checked ${checked.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+            {checked ? ` · ${data?.source === "saved" ? "saved from GeM" : "checked"} ${checked.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+            {data?.source === "saved" && data.savedBy ? ` by ${data.savedBy}` : ""}
           </span>
         </div>
         <div className="gem-res-actions">
-          {data?.status ? <span className={`gem-res-pill${data.published ? " good" : ""}`}>{data.status}</span> : null}
-          {data?.pages[0] ? (
-            <a className="btn ghost" href={data.pages[0].url} target="_blank" rel="noreferrer">
+          {data?.status ? <span className={`gem-res-pill${data.published ? " good" : data.blocked && !data.pages.length ? " bad" : ""}`}>{data.status}</span> : null}
+          {gemLink ? (
+            <a className="btn ghost" href={gemLink} target="_blank" rel="noreferrer">
               Open on GeM ↗
             </a>
           ) : null}
@@ -138,11 +186,13 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
       </header>
       {state.error ? <p className="text-bad">GeM could not be read: {state.error}</p> : null}
       {data?.note ? <p className="muted">{data.note}</p> : null}
+      {data?.blocked && data.pages.length ? <p className="muted">GeM blocked the automatic check just now, so this shows the page saved earlier.</p> : null}
+      {data && (data.blocked || !data.published || data.source === "saved") ? <SavePage path={`${base}/page`} onSaved={saved} /> : null}
       {data?.pages.map((page) => {
         const details = page.sections.find((section) => /bid details/i.test(section.title));
         const facts = BID_FACTS.map((label) => details?.fields.find((field) => field.label === label)).filter((field) => field && !/^(\*+|na|n\/a)$/i.test(field.value));
         return (
-          <div key={page.url} className="gem-res-page">
+          <div key={`${page.kind}-${page.bidNumber}`} className="gem-res-page">
             {data.pages.length > 1 ? <h4>{page.kind === "Bid" ? "Bid" : `Reverse auction ${page.bidNumber}`}</h4> : null}
             {facts.length ? (
               <dl className="gem-res-facts">

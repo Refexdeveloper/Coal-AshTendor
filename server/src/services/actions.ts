@@ -1005,9 +1005,23 @@ export async function siteWatchAction(actor: User, formData: FormData): Promise<
         tenderId: result.tenderId,
       };
     }
-    if (intent === "ignore" || intent === "restore") {
-      await db.siteTender.update({ where: { id: tenderId }, data: { status: intent === "ignore" ? "IGNORED" : "NEW", error: "", ...ignoreFields(formData, actor, intent) } });
-      return { ok: intent === "ignore" ? "Tender ignored." : "Tender moved back to the review list." };
+    if (intent === "ignore") {
+      const n = await sites.ignoreSiteListing(tenderId, ignoreFields(formData, actor, intent));
+      return { ok: n > 1 ? `Tender ignored (${n} matching rows removed from To review).` : "Tender ignored." };
+    }
+    if (intent === "restore") {
+      const row = await db.siteTender.findUnique({ where: { id: tenderId } });
+      if (!row) throw new WorkflowError("That tender is not in the list.");
+      // Imported listings that still point at a live tender stay Imported — Restore must not put them back in To review.
+      if (row.status === "IMPORTED" && row.tenderId) {
+        const alive = await db.tender.findUnique({ where: { id: String(row.tenderId) }, select: { id: true } });
+        if (alive) return { ok: "This listing is already on a tender; it stays Imported." };
+      }
+      await db.siteTender.update({
+        where: { id: tenderId },
+        data: { status: "NEW", error: "", tenderId: "", sentLine: "", ...ignoreFields(formData, actor, intent) },
+      });
+      return { ok: "Tender moved back to the review list." };
     }
     throw new WorkflowError("Unknown tender sites action.");
   } catch (error) {

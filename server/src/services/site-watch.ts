@@ -3,10 +3,13 @@ import { db } from "../db";
 import { addDocuments, createTender, type Actor } from "./domain";
 import { allowedUpload } from "./files";
 import { GEM_EXCLUDES } from "./gem-keywords";
+import { listingFingerprint, listingFingerprints, normId, normText, sameListing } from "./listing-fingerprint";
 import { isYellowKeyword, minimumRupees, parseKeywordHeadings, SHEET_KEYWORD_TEXT, SITE_KEYWORD_SHEET } from "./site-keywords";
 import { mailNewSearchTenders, type FreshTender } from "./notify";
 import { SITE_SEEDS } from "./site-list";
 import { runAiTenderScraper, type UnmatchedRow } from "./ai-tender-scraper";
+
+export { listingFingerprint } from "./listing-fingerprint";
 
 /**
  * Tender sites watch. Reads the open tenders on the websites from the "Master Classification - Direct Website Links"
@@ -33,8 +36,49 @@ export const siteName = (name: string) => {
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const normId = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
-const normText = (value: string) => value.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Drop extra NEW rows that are the same listing under another key (keep the oldest). */
+export async function collapseDuplicateNews() {
+  const news = (await db.siteTender.findMany({
+    where: { status: "NEW" },
+    select: { id: true, title: true, refNo: true, portalTenderId: true, firstSeenAt: true },
+    orderBy: { firstSeenAt: "asc" },
+  })) as { id: string; title: string; refNo: string; portalTenderId: string; firstSeenAt: Date }[];
+  const seen = new Set<string>();
+  const drop: string[] = [];
+  for (const row of news) {
+    const keys = listingFingerprints(row.title, row.refNo, row.portalTenderId);
+    if (!keys.length) continue;
+    if (keys.some((key) => seen.has(key))) drop.push(row.id);
+    else for (const key of keys) seen.add(key);
+  }
+  if (!drop.length) return 0;
+  await db.siteTender.updateMany({
+    where: { id: { in: drop } },
+    data: { status: "EXCLUDED", error: "Duplicate of another To review row for the same tender." },
+  });
+  return drop.length;
+}
+
+/** Ignore this row and every other NEW row that is the same tender (GEM no. / title fingerprint). */
+export async function ignoreSiteListing(id: string, extra: Record<string, unknown> = {}) {
+  const row = await db.siteTender.findUnique({ where: { id } });
+  if (!row) throw new Error("That tender is not in the list.");
+  const self = { title: String(row.title), refNo: String(row.refNo || ""), portalId: String(row.portalTenderId || "") };
+  const news = (await db.siteTender.findMany({
+    where: { status: "NEW" },
+    select: { id: true, title: true, refNo: true, portalTenderId: true },
+  })) as { id: string; title: string; refNo: string; portalTenderId: string }[];
+  const ids = new Set<string>([id]);
+  for (const other of news) {
+    if (sameListing(self, { title: other.title, refNo: other.refNo, portalId: other.portalTenderId })) ids.add(other.id);
+  }
+  await db.siteTender.updateMany({
+    where: { id: { in: [...ids] } },
+    data: { status: "IGNORED", error: "", ...extra },
+  });
+  return ids.size;
+}
 
 const splitList = (value: string) =>
   value
@@ -393,6 +437,8 @@ type Site = { id: string; host: string; name: string; url: string; method: strin
 async function scan(onlySiteId?: string) {
   await clearStaleSiteRuns(true).catch(() => undefined);
   await retireClosedResults().catch(() => undefined);
+  await healMislabelledImports().catch(() => undefined);
+  await collapseDuplicateNews().catch(() => undefined);
   const portal = await siteWatchPortal();
   const headings = parseKeywordHeadings(portal.keywords || "");
   const keywords = headings.flatMap((group) => group.keywords).filter((word) => !isYellowKeyword(word));
@@ -426,6 +472,7 @@ async function scan(onlySiteId?: string) {
     if (row.refNo) handledKeys.add(`ref:${normId(row.refNo)}`);
     const title = normText(row.title);
     if (title) handledKeys.add(`title:${title}`);
+    for (const fp of listingFingerprints(row.title, row.refNo, row.portalTenderId)) handledKeys.add(fp);
   }
   // Open titles no keyword matched: the AI tender scraper reads them after the pass (see ai-tender-scraper/).
   const unmatched: UnmatchedRow[] = [];
@@ -447,10 +494,12 @@ async function scan(onlySiteId?: string) {
     if (!keyword) {
       const closesAt = nicTime(found.closing).date;
       const titleKey = normText(found.title);
+      const fps = listingFingerprints(found.title, found.refNo, found.tenderId);
       const alreadyDone =
         (found.tenderId && handledKeys.has(`id:${normId(found.tenderId)}`)) ||
         (found.refNo && handledKeys.has(`ref:${normId(found.refNo)}`)) ||
-        (titleKey && handledKeys.has(`title:${titleKey}`));
+        (titleKey && handledKeys.has(`title:${titleKey}`)) ||
+        fps.some((fp) => handledKeys.has(fp));
       if ((!closesAt || closesAt.getTime() >= Date.now()) && !siteExcludedBy(found.title, excludes) && !alreadyDone) {
         unmatched.push({
           siteId: site.id,
@@ -515,10 +564,12 @@ async function scan(onlySiteId?: string) {
     }
     // Same tender already imported or ignored (Rejected) under another key/title must not come back as To review.
     const titleKey = normText(found.title);
+    const fps = listingFingerprints(found.title, found.refNo, found.tenderId);
     if (
       (found.tenderId && handledKeys.has(`id:${normId(found.tenderId)}`)) ||
       (found.refNo && handledKeys.has(`ref:${normId(found.refNo)}`)) ||
-      (titleKey && handledKeys.has(`title:${titleKey}`))
+      (titleKey && handledKeys.has(`title:${titleKey}`)) ||
+      fps.some((fp) => handledKeys.has(fp))
     ) {
       return !exclude;
     }
@@ -529,6 +580,7 @@ async function scan(onlySiteId?: string) {
       if (fields.portalTenderId) handledKeys.add(`id:${normId(fields.portalTenderId)}`);
       if (fields.refNo) handledKeys.add(`ref:${normId(fields.refNo)}`);
       if (titleKey) handledKeys.add(`title:${titleKey}`);
+      for (const fp of fps) handledKeys.add(fp);
       summary.newMatches += 1;
       fresh.push({
         source: site.name,
@@ -769,6 +821,28 @@ async function sessionFiles(id: string, token: string) {
  * documents the tender is created from the listing alone. A tender already imported gets the new documents added.
  */
 
+/** NEW rows that already point at a live tender were restored/imported inconsistently — put them back to IMPORTED. */
+export async function healMislabelledImports() {
+  const rows = (await db.siteTender.findMany({
+    where: { status: "NEW", tenderId: { not: "" } },
+    select: { id: true, tenderId: true },
+  })) as { id: string; tenderId: string }[];
+  if (!rows.length) return 0;
+  const alive = new Set(
+    (await db.tender.findMany({ where: { id: { in: rows.map((r) => r.tenderId) } }, select: { id: true } })).map((r) => r.id),
+  );
+  let fixed = 0;
+  for (const row of rows) {
+    if (!alive.has(row.tenderId)) continue;
+    await db.siteTender.update({
+      where: { id: row.id },
+      data: { status: "IMPORTED", error: "" },
+    });
+    fixed += 1;
+  }
+  return fixed;
+}
+
 /** Search rows that still point at a deleted tender are put back on To review so Import as tender shows again. */
 export async function healOrphanImports() {
   const reset = { tenderId: "", status: "NEW" as const, error: "", sentLine: "" };
@@ -777,20 +851,47 @@ export async function healOrphanImports() {
     db.siteTender.findMany({ where: { tenderId: { not: "" } }, select: { id: true, tenderId: true } }),
   ]);
   const ids = [...new Set([...gemRows, ...siteRows].map((row) => String(row.tenderId)).filter(Boolean))];
-  if (!ids.length) return 0;
-  const alive = new Set((await db.tender.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id));
   let fixed = 0;
-  for (const row of gemRows) {
-    if (alive.has(String(row.tenderId))) continue;
-    await db.gemBid.update({ where: { id: row.id }, data: reset });
-    fixed += 1;
+  if (ids.length) {
+    const alive = new Set((await db.tender.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((row) => row.id));
+    for (const row of gemRows) {
+      if (alive.has(String(row.tenderId))) continue;
+      await db.gemBid.update({ where: { id: row.id }, data: reset });
+      fixed += 1;
+    }
+    for (const row of siteRows) {
+      if (alive.has(String(row.tenderId))) continue;
+      await db.siteTender.update({ where: { id: row.id }, data: reset });
+      fixed += 1;
+    }
   }
-  for (const row of siteRows) {
-    if (alive.has(String(row.tenderId))) continue;
-    await db.siteTender.update({ where: { id: row.id }, data: reset });
-    fixed += 1;
-  }
+  fixed += await healMislabelledImports();
+  fixed += await collapseDuplicateNews();
   return fixed;
+}
+
+/** After Import, hide other To review rows that are the same tender (list-number / GEM variants). */
+export async function markSiblingListingsImported(id: string, tenderId: string) {
+  const row = await db.siteTender.findUnique({ where: { id } });
+  if (!row) return 0;
+  const self = { title: String(row.title), refNo: String(row.refNo || ""), portalId: String(row.portalTenderId || "") };
+  const news = (await db.siteTender.findMany({
+    where: { status: "NEW", id: { not: id } },
+    select: { id: true, title: true, refNo: true, portalTenderId: true },
+  })) as { id: string; title: string; refNo: string; portalTenderId: string }[];
+  const ids = news
+    .filter((other) => sameListing(self, { title: other.title, refNo: other.refNo, portalId: other.portalTenderId }))
+    .map((other) => other.id);
+  if (!ids.length) return 0;
+  await db.siteTender.updateMany({
+    where: { id: { in: ids } },
+    data: {
+      status: "IMPORTED",
+      tenderId,
+      error: "Same tender as another imported listing.",
+    },
+  });
+  return ids.length;
 }
 
 export async function importSiteTender(actor: Actor, id: string, uploads: Upload[] = [], docToken = "", line?: "ASH" | "COAL") {
@@ -845,6 +946,7 @@ export async function importSiteTender(actor: Actor, id: string, uploads: Upload
     const sent = line ? ` Sent to the ${line === "COAL" ? "Coal" : "Ash"} team.` : "";
     const note = result.duplicate ? `Already on tender ${result.recordId}.${sent}` : files.length ? sent.trim() : site?.method === "NIC" ? `No documents fetched: the website asks for a security code (or open them here with the code).${sent}` : `No documents fetched: this website only lists its tenders.${sent}`;
     await db.siteTender.update({ where: { id }, data: { status: "IMPORTED", tenderId: result.tenderId, error: note } });
+    await markSiblingListingsImported(id, result.tenderId).catch(() => undefined);
     return { tenderId: result.tenderId as string, recordId: result.recordId as string, already: result.duplicate, files: files.length, skipped: fromPortal.skipped, sourceUrl };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -921,7 +1023,9 @@ export async function siteTenderDetails(id: string, refresh = false): Promise<Si
   if (!found) throw new Error("That tender is not in the list.");
   if (!refresh && found.details && found.detailsAt && Date.now() - new Date(found.detailsAt).getTime() < DETAILS_FRESH_MS) {
     try {
-      return JSON.parse(String(found.details)) as SiteTenderDetails;
+      const cached = JSON.parse(String(found.details)) as SiteTenderDetails;
+      // Do not keep serving a cached OpenAI key failure — Read again / next expand should retry.
+      if (!/api key|AI reading is unavailable/i.test(String(cached.note || ""))) return cached;
     } catch {
       /* read again below */
     }

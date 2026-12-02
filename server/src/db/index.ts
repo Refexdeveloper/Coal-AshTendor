@@ -83,6 +83,7 @@ const MODELS: Record<string, string> = {
   whatsAppLog: "WhatsAppLog",
   apiToken: "ApiToken",
   aiCheckedTender: "AiCheckedTender",
+  gemResultSave: "GemResultSave",
 };
 
 const RELATIONS: Record<string, Record<string, Relation>> = {
@@ -200,6 +201,7 @@ export interface Db {
   whatsAppLog: Model;
   apiToken: Model;
   aiCheckedTender: Model;
+  gemResultSave: Model;
   $transaction<T>(work: (tx: Db) => Promise<T>): Promise<T>;
   $transaction<T>(work: Lazy<T>[]): Promise<T[]>;
   $queryRaw(strings: TemplateStringsArray, ...values: unknown[]): Lazy<unknown>;

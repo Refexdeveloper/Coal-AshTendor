@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { db } from "../../db";
 import { mailNewSearchTenders, type FreshTender } from "../notify";
 import { parseKeywordHeadings, type KeywordHeading } from "../site-keywords";
+import { listingFingerprints } from "../listing-fingerprint";
 import { aiConfigured, classifyTitles, extractFromPage, type PageTender } from "./ai";
 
 /**
@@ -137,9 +138,12 @@ async function knownKeys() {
   }[];
   const handled = new Set<string>();
   const seenTitles = new Set<string>();
+  const seenFingerprints = new Set<string>();
   for (const row of results) {
     const title = normText(row.title);
+    const fps = listingFingerprints(row.title, row.refNo, row.portalTenderId);
     if (title) seenTitles.add(title);
+    for (const fp of fps) seenFingerprints.add(fp);
     // Imported / ignored (Rejected) must never re-enter To review under a new AI or keyword key.
     if (row.status !== "IMPORTED" && row.status !== "IGNORED") continue;
     if (row.portalTenderId) handled.add(`id:${normId(row.portalTenderId)}`);
@@ -148,6 +152,7 @@ async function knownKeys() {
       handled.add(`title:${title}|${normText(row.organisation)}`);
       handled.add(`title:${title}`);
     }
+    for (const fp of fps) handled.add(fp);
   }
   return {
     results: new Set(results.map((row) => row.tenderKey)),
@@ -157,6 +162,7 @@ async function knownKeys() {
     relevant: new Map(checked.map((row) => [row.tenderKey, row.relevant])),
     handled,
     seenTitles,
+    seenFingerprints,
   };
 }
 
@@ -167,6 +173,7 @@ function alreadyHandled(
 ) {
   if (row.tenderId && handled.has(`id:${normId(row.tenderId)}`)) return true;
   if (row.refNo && handled.has(`ref:${normId(row.refNo)}`)) return true;
+  if (listingFingerprints(row.title || "", row.refNo || "", row.tenderId || "").some((fp) => handled.has(fp))) return true;
   const title = normText(row.title || "");
   if (!title) return false;
   if (handled.has(`title:${title}|${normText(row.organisation || "")}`)) return true;
@@ -202,7 +209,9 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
     if (seen.has(row.key) || known.results.has(row.key) || known.checked.has(row.key)) return false;
     if (alreadyHandled(known.handled, { tenderId: row.tenderId, refNo: row.refNo, title: row.title, organisation: row.organisation })) return false;
     const title = normText(row.title);
+    const fps = listingFingerprints(row.title, row.refNo, row.tenderId);
     if (title && known.seenTitles.has(title)) return false;
+    if (fps.some((fp) => known.seenFingerprints.has(fp))) return false;
     seen.add(row.key);
     return !row.closingAt || row.closingAt.getTime() >= Date.now();
   });
@@ -246,10 +255,15 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
       if (row.tenderId) known.handled.add(`id:${normId(row.tenderId)}`);
       if (row.refNo) known.handled.add(`ref:${normId(row.refNo)}`);
       const createdTitle = normText(row.title);
+      const createdFps = listingFingerprints(row.title, row.refNo, row.tenderId);
       if (createdTitle) {
         known.handled.add(`title:${createdTitle}|${normText(row.organisation)}`);
         known.handled.add(`title:${createdTitle}`);
         known.seenTitles.add(createdTitle);
+      }
+      for (const createdFp of createdFps) {
+        known.handled.add(createdFp);
+        known.seenFingerprints.add(createdFp);
       }
       summary.titlesAdded += 1;
       fresh.push({ source: row.siteName, number: row.tenderId, title: row.title, organisation: row.organisation, keyword: keywordOf(verdict.reason), closes: when(row.closingAt) });
@@ -322,7 +336,9 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
         const organisation = site.name.split(" / ").find((part) => !/^[\w-]+(\.[\w-]+)+$/.test(part.trim()))?.trim() ?? site.host;
         if (alreadyHandled(known.handled, { refNo: tender.refNo, title: tender.title, organisation })) continue;
         const pageTitle = normText(tender.title);
+        const pageFps = listingFingerprints(tender.title, tender.refNo, "");
         if (pageTitle && known.seenTitles.has(pageTitle)) continue;
+        if (pageFps.some((pageFp) => known.seenFingerprints.has(pageFp))) continue;
         const closingAt = dateOf(tender.closing, true);
         // Keep tenders with no closing date (Value/date not given); only drop when the date is known and past.
         if (closingAt && closingAt.getTime() < Date.now()) continue;
@@ -367,6 +383,10 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
           known.handled.add(`title:${pageTitle}|${normText(organisation)}`);
           known.handled.add(`title:${pageTitle}`);
           known.seenTitles.add(pageTitle);
+        }
+        for (const pageFp of pageFps) {
+          known.handled.add(pageFp);
+          known.seenFingerprints.add(pageFp);
         }
         if (below) continue;
         siteMatched += 1;
