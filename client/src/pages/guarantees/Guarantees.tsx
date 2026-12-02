@@ -562,7 +562,7 @@ export default function GuaranteesPage({ embedded = false, toggle, onlyType }: {
           onPick={(value) => {
             // Bar shows "CODE — Full name"; filter must use the full bank name.
             const match = bankOptions.find((bank) => bank.label === value || bank.value === value);
-            pick("bank", match?.value ?? canonicalBank(value) || value);
+            pick("bank", match?.value ?? (canonicalBank(value) || value));
           }}
         />
         <BarList title="Exposure by beneficiary" note="Who the guarantees are in favour of" icon="shield" rows={group(rows, (row) => row.beneficiary)} tone="emd" onPick={(value) => pick("beneficiary", value)} />
