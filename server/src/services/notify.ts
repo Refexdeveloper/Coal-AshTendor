@@ -712,17 +712,17 @@ export function ocrResultEmail() {
 
 /**
  * Emails the Unfyd ExtractData result for one uploaded file to the OCR result inbox only
- * (sathishkumar.r@refex.co.in by default). The extracted fields are listed in the mail body;
- * the full Unfyd JSON is attached. Nobody else is on To / CC for this notice.
+ * (sathishkumar.r@refex.co.in by default). Extracted fields + the Unfyd result JSON are
+ * shown in the mail body; the same JSON is also attached. Nobody else is on To / CC.
  */
 export async function mailOcrResult(tenderId: string, fileName: string, raw: string) {
   const email = ocrResultEmail();
   if (!email || !raw.trim()) return;
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender) return;
-  let pretty = raw;
+  let pretty = raw.trim();
   try {
-    pretty = JSON.stringify(JSON.parse(raw), null, 2);
+    pretty = JSON.stringify(JSON.parse(pretty), null, 2);
   } catch {
     /* keep raw text when Unfyd did not return JSON */
   }
@@ -731,12 +731,23 @@ export async function mailOcrResult(tenderId: string, fileName: string, raw: str
   const fieldBlock = extracted.lines.length
     ? `Extracted fields (${extracted.lines.length}):\n${extracted.lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`
     : extracted.error
-      ? `Unfyd did not return extractable fields.\n${extracted.error}`
-      : "Unfyd returned no extracted fields.";
+      ? `Unfyd note: ${extracted.error}`
+      : "Unfyd returned no extracted field values.";
+  // Keep the Unfyd JSON in the body so it is visible in Gmail without opening the attachment.
+  const jsonLimit = 80_000;
+  const jsonBlock =
+    pretty.length > jsonLimit
+      ? `${pretty.slice(0, jsonLimit)}\n\n… truncated here (${pretty.length} chars total); full JSON is in the attachment.`
+      : pretty;
   const { appLink } = await import("./refexone");
   const link = appLink(`/tenders/${tender.id}?tab=details`);
   const subject = `${tender.recordId} Unfyd OCR result · ${fileName}`;
-  const body = `Unfyd OCR extraction for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).\n\n${fieldBlock}\n\nFull Unfyd JSON is attached.`;
+  const body = [
+    `Unfyd OCR extraction for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`,
+    fieldBlock,
+    "Unfyd result JSON:",
+    jsonBlock,
+  ].join("\n\n");
   const text = `${body}\n\n${link}`;
   const safeName = fileName.replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_").slice(0, 80) || "document";
   const jsonName = `${tender.recordId}-${safeName}-unfyd-ocr.json`;
