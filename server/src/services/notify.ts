@@ -301,13 +301,15 @@ export async function deliver(message: {
   cc?: string[];
   /** Extra BCC for this message only, added to the live BCC list. */
   bcc?: string[];
+  /** When true, skip MAIL_CC / MAIL_BCC so only `to` receives the message (used for OCR result mail). */
+  solo?: boolean;
   attachments?: MailAttachment[];
   log?: MailLog;
 }) {
   const config = mailConfig();
   const target = deliveredTo(message.to, message.toName);
-  const cc = config.redirectTo ? "" : joinedCopy(target.email, message.cc ?? []);
-  const bcc = config.redirectTo ? "" : blindCopy(target.email, cc, message.bcc ?? []);
+  const cc = config.redirectTo || message.solo ? "" : joinedCopy(target.email, message.cc ?? []);
+  const bcc = config.redirectTo || message.solo ? "" : blindCopy(target.email, cc, message.bcc ?? []);
   const intendedFor = target.forWhom || null;
   const subject = intendedFor ? `[for ${message.toName}] ${message.subject}` : message.subject;
   const content: EmailContent = {
@@ -703,9 +705,64 @@ export async function notifyAddresses(options: {
   }
 }
 
-/** The OCR JSON stays on the tender. It is not emailed. */
-export async function mailOcrResult(_tenderId: string, _fileName: string, _raw: string) {
-  return;
+/** Inbox that receives Unfyd OCR extraction JSON. Override with OCR_RESULT_EMAIL. */
+export function ocrResultEmail() {
+  return (process.env.OCR_RESULT_EMAIL || "sathishkumar.r@refex.co.in").trim().toLowerCase();
+}
+
+/**
+ * Emails the Unfyd ExtractData result for one uploaded file to the OCR result inbox only
+ * (sathishkumar.r@refex.co.in by default). The extracted fields are listed in the mail body;
+ * the full Unfyd JSON is attached. Nobody else is on To / CC for this notice.
+ */
+export async function mailOcrResult(tenderId: string, fileName: string, raw: string) {
+  const email = ocrResultEmail();
+  if (!email || !raw.trim()) return;
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) return;
+  let pretty = raw;
+  try {
+    pretty = JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    /* keep raw text when Unfyd did not return JSON */
+  }
+  const { extractedFieldsForMail } = await import("./ocr");
+  const extracted = extractedFieldsForMail(raw);
+  const fieldBlock = extracted.lines.length
+    ? `Extracted fields (${extracted.lines.length}):\n${extracted.lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`
+    : extracted.error
+      ? `Unfyd did not return extractable fields.\n${extracted.error}`
+      : "Unfyd returned no extracted fields.";
+  const { appLink } = await import("./refexone");
+  const link = appLink(`/tenders/${tender.id}?tab=details`);
+  const subject = `${tender.recordId} Unfyd OCR result · ${fileName}`;
+  const body = `Unfyd OCR extraction for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).\n\n${fieldBlock}\n\nFull Unfyd JSON is attached.`;
+  const text = `${body}\n\n${link}`;
+  const safeName = fileName.replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_").slice(0, 80) || "document";
+  const jsonName = `${tender.recordId}-${safeName}-unfyd-ocr.json`;
+  await deliver({
+    to: email,
+    toName: "Sathishkumar",
+    subject,
+    text,
+    link,
+    solo: true,
+    attachments: [
+      {
+        filename: jsonName,
+        content: pretty,
+        contentType: "application/json",
+      },
+    ],
+    content: {
+      headline: subject,
+      intro: `Unfyd extraction for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`,
+      body,
+      attachments: [jsonName],
+      cta: { label: "Open the tender →", url: link },
+    },
+    log: { tenderId: tender.id, eventType: "OCR_RESULT" },
+  });
 }
 
 export async function emailsFor(userIds: string[]) {

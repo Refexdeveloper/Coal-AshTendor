@@ -242,7 +242,7 @@ const BG_BANKS: { code: string; name: string }[] = [
   { code: "IOB", name: "Indian Overseas Bank" },
   { code: "UBI", name: "Union Bank of India" },
 ];
-function bankOf(value: FormDataEntryValue | null) {
+function bankOf(value: unknown) {
   const text = textOf(value);
   if (!text) return "";
   const known = BG_BANKS.find((bank) => bank.name.toLowerCase() === text.toLowerCase() || bank.code.toLowerCase() === text.toLowerCase());

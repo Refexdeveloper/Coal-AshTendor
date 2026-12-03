@@ -104,6 +104,39 @@ export function ocrErrorNote(payload: unknown) {
     .join("; ");
 }
 
+/** Flatten Unfyd `Extracted Fields` into label → value lines for the OCR result email. */
+export function extractedFieldsForMail(raw: string): { lines: string[]; error: string } {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return { lines: [], error: raw.trim().slice(0, 2000) || "OCR returned a response that was not JSON." };
+  }
+  const error = ocrErrorNote(payload);
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  for (const attachment of (payload as OcrPayload).ProcessedAttachments ?? []) {
+    for (const document of attachment.Extracted_Data ?? []) {
+      for (const page of document.Pages ?? []) {
+        const pageNo = page["Page Number"] ? ` (page ${page["Page Number"]})` : "";
+        for (const row of page["Extracted Fields"] ?? []) {
+          for (const [key, value] of Object.entries(row)) {
+            const text = asText(value).trim();
+            if (!text || EMPTY.test(text)) continue;
+            const label = key.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+            const line = `${label}${pageNo}: ${text}`;
+            const id = line.toLowerCase();
+            if (seen.has(id)) continue;
+            seen.add(id);
+            lines.push(line);
+          }
+        }
+      }
+    }
+  }
+  return { lines, error };
+}
+
 /** Map Unfyd `Extracted Fields` keys such as Name_of_the_Project_ onto the 44 tender fields. */
 export function fieldsFromOcrResponse(payload: unknown, documentId: string): Record<string, FieldHit> {
   const attachments = (payload as OcrPayload).ProcessedAttachments ?? [];
