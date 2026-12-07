@@ -8,6 +8,7 @@ import { LoadFailed, Loading } from "@client/components/base/loading";
 import { APPROVAL, BID, CLOSED_OVERALL, COSTING, CREATOR_ROLES, EMD, EMD_TYPE, OVERALL, RELEVANCE } from "@client/lib/labels";
 import { Status } from "@client/components/base/pill";
 import { documentUrl } from "@client/api/client";
+import { ConfirmDelete } from "@client/components/feature/confirm-delete";
 
 type Data = { tenders: (Tender & { tasks: WorkflowTask[]; bid: BidSubmission | null })[]; users: PublicUser[]; calendar: CalendarJson };
 
@@ -16,6 +17,8 @@ export default function RegisterPage() {
   const admin = actor.role === "ADMIN";
   const navigate = useNavigate();
   const [banner, setBanner] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
+  const [pending, setPending] = useState<{ id: string; label: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [search] = useSearchParams();
   const params = { q: search.get("q") ?? undefined, status: search.get("status") ?? undefined, overdue: search.get("overdue") ?? undefined };
   const { data, error, reload } = useApi<Data>("/register");
@@ -33,8 +36,27 @@ export default function RegisterPage() {
       .toLowerCase()
       .includes(q);
   });
+  const runDelete = async () => {
+    if (!pending) return;
+    setDeleting(true);
+    const form = new FormData();
+    form.set("tenderId", pending.id);
+    const result = await postAction("delete-tender", form);
+    setDeleting(false);
+    setPending(null);
+    setBanner(result?.error ? { tone: "bad", text: result.error } : { tone: "good", text: result?.ok || "Deleted." });
+    if (!result?.error) await reload();
+  };
   return (
     <>
+      <ConfirmDelete
+        open={Boolean(pending)}
+        title="Delete this tender?"
+        detail={pending ? `Delete ${pending.label} and the records tied to it? This cannot be undone.` : ""}
+        busy={deleting}
+        onCancel={() => !deleting && setPending(null)}
+        onConfirm={() => void runDelete()}
+      />
       <header className="page-head">
         <div>
           <h1>Tender register</h1>
@@ -113,14 +135,9 @@ export default function RegisterPage() {
                           className="icon-btn row-delete"
                           aria-label={`Delete ${tender.recordId}`}
                           title="Delete this tender"
-                          onClick={async () => {
+                          onClick={() => {
                             const label = tender.projectName ? `${tender.recordId} (${tender.projectName})` : tender.recordId;
-                            if (!window.confirm(`Remove ${label} and the records tied to it?`)) return;
-                            const form = new FormData();
-                            form.set("tenderId", tender.id);
-                            const result = await postAction("delete-tender", form);
-                            setBanner(result?.error ? { tone: "bad", text: result.error } : { tone: "good", text: result?.ok || "Removed." });
-                            if (!result?.error) await reload();
+                            setPending({ id: tender.id, label });
                           }}
                         >
                           <TrashIcon />

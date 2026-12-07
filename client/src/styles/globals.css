@@ -559,6 +559,8 @@ pre { white-space: pre-wrap; font-size: 0.85rem; }
 .step-pop-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; font-size: 1.3rem; line-height: 1; cursor: pointer; color: #64748b; }
 .step-pop-x:hover { background: #f1f5f9; }
 .step-pop-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; width: 100%; }
+.confirm-delete { display: grid; gap: 12px; }
+.confirm-delete p { margin: 0; }
 .step-pop-actions .btn, .step-pop-actions button { min-height: 42px; }
 .task-note { font-size: 0.86rem; border-left: 3px solid var(--ember-bright); padding: 6px 12px; margin-bottom: 12px; background: var(--ember-soft); border-radius: 0 10px 10px 0; }
 .task.mine { border-left: 4px solid var(--ember-bright); }

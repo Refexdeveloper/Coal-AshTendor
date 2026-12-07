@@ -6,6 +6,7 @@ import type { PublicUser } from "@client/lib/types";
 import { LoadFailed, Loading } from "@client/components/base/loading";
 import { useFormPending } from "@client/components/base/submit";
 import { useNoticeAction } from "@client/components/feature/notice-action";
+import { ConfirmDelete } from "@client/components/feature/confirm-delete";
 
 type ApiTokenRow = {
   id: string;
@@ -261,33 +262,46 @@ function TenderData({
   count: number;
   run: (name: string) => (formData: FormData) => Promise<void>;
 }) {
+  const [pending, setPending] = useState<{ id: string; label: string } | null>(null);
+  const [busy, setBusy] = useState(false);
   return (
     <section className="panel stack">
+      <ConfirmDelete
+        open={Boolean(pending)}
+        title="Delete this tender?"
+        detail={pending ? `Delete ${pending.label} and the records tied to it? This cannot be undone.` : ""}
+        busy={busy}
+        onCancel={() => !busy && setPending(null)}
+        onConfirm={() => {
+          if (!pending) return;
+          setBusy(true);
+          const form = new FormData();
+          form.set("tenderId", pending.id);
+          void run("delete-tender")(form).finally(() => {
+            setBusy(false);
+            setPending(null);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          });
+        }}
+      />
       <h2>Tender data</h2>
       <p className="muted">Remove one tender, or every tender. Files, fields, tasks, costing, EMD, bids, emails, and history tied to it go with it. People, the calendar, SLAs, and portals stay.</p>
       {tenders.length === 0 ? <p className="empty">No tenders stored.</p> : null}
-      {tenders.map((tender) => (
-        <form
-          key={tender.id}
-          className="actions"
-          action={async (formData) => {
-            const label = tender.projectName || tender.recordId;
-            if (!window.confirm(`Delete ${tender.recordId}${label && label !== tender.recordId ? ` (${label})` : ""} and the records tied to it?`)) return;
-            await run("delete-tender")(formData);
-            window.scrollTo({ top: 0, behavior: "smooth" });
-          }}
-        >
-          <input type="hidden" name="tenderId" value={tender.id} />
-          <span>
-            <b>{tender.recordId}</b>
-            {tender.projectName ? ` · ${tender.projectName}` : ""}
-            {tender.clientName ? <span className="muted"> · {tender.clientName}</span> : null}
-          </span>
-          <button className="btn ghost" type="submit">
-            Delete
-          </button>
-        </form>
-      ))}
+      {tenders.map((tender) => {
+        const label = `${tender.recordId}${tender.projectName ? ` (${tender.projectName})` : ""}`;
+        return (
+          <div key={tender.id} className="actions">
+            <span>
+              <b>{tender.recordId}</b>
+              {tender.projectName ? ` · ${tender.projectName}` : ""}
+              {tender.clientName ? <span className="muted"> · {tender.clientName}</span> : null}
+            </span>
+            <button className="btn ghost" type="button" onClick={() => setPending({ id: tender.id, label })}>
+              Delete
+            </button>
+          </div>
+        );
+      })}
       <ClearTenders count={count} run={run} />
     </section>
   );
