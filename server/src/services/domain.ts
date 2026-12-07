@@ -497,7 +497,14 @@ export async function createTender(
     ? await db.tenderDocument.findFirst({ where: { sha256: { in: hashes } }, include: { tender: true } })
     : null;
   if (hashDup && !CLOSED_OVERALL.includes(hashDup.tender.overallStatus)) {
-    return { duplicate: true as const, tenderId: hashDup.tenderId, recordId: hashDup.tender.recordId };
+    // Same file already on an open tender — send Unfyd again on that document instead of blocking New tender.
+    await restartUnfydOnDocument(actor, hashDup);
+    return {
+      duplicate: false as const,
+      tenderId: hashDup.tenderId,
+      recordId: hashDup.tender.recordId,
+      reused: true as const,
+    };
   }
 
   for (const item of prepared) {
@@ -615,7 +622,63 @@ export async function createTender(
   } else {
     void finishExtraction(tender.id, recordId, actor, input.source, stored, input.businessLine).catch(failOcr);
   }
-  return { duplicate: false as const, tenderId: tender.id, recordId };
+  return { duplicate: false as const, tenderId: tender.id, recordId, reused: false as const };
+}
+
+/** Same notice uploaded again on New tender: mark the existing document PENDING and post it to Unfyd again. */
+async function restartUnfydOnDocument(
+  actor: Actor,
+  document: {
+    id: string;
+    tenderId: string;
+    fileName: string;
+    storedPath: string;
+    textExtract?: string | null;
+    tender: { recordId: string };
+  },
+) {
+  if (!document.storedPath) throw new WorkflowError(`Open tender ${document.tender.recordId} already has this file, but it cannot be sent to Unfyd again (no stored path).`);
+  await db.tenderDocument.update({ where: { id: document.id }, data: { ocrJson: "PENDING" } });
+  await db.tender.update({
+    where: { id: document.tenderId },
+    data: { ocrStatus: "PROCESSING", overallStatus: "OCR_PROCESSING" },
+  });
+  const pageTexts = String(document.textExtract ?? "")
+    .split("\n\f")
+    .filter((text) => text.trim())
+    .map((text, index) => ({ documentId: document.id, page: index + 1, text }));
+  const tenderId = document.tenderId;
+  const fileName = document.fileName;
+  void extractUploadedFile(document.storedPath, fileName, document.id)
+    .then(async (remote) => {
+      const ocrJson = remote.raw || remote.note || "OCR returned no response.";
+      await db.tenderDocument.update({ where: { id: document.id }, data: { ocrJson } }).catch((error) => {
+        if (!missingColumn(error, "ocrJson")) throw error;
+      });
+      if (remote.raw) await mailOcrResult(tenderId, fileName, remote.raw);
+      const hits = Object.fromEntries(Object.entries(remote.hits).filter(([, hit]) => hit.value));
+      if (pageTexts.length || Object.keys(hits).length) await applyExtraction(tenderId, pageTexts, actor, hits);
+      await db.tender.update({
+        where: { id: tenderId },
+        data: {
+          ocrStatus: Object.keys(hits).length ? "COMPLETED" : "FAILED",
+          overallStatus: "DATA_VALIDATION_REQUIRED",
+        },
+      });
+    })
+    .catch(async (error) => {
+      console.error(error);
+      const raw = error instanceof Error ? error.message : "OCR request failed.";
+      await db.tenderDocument.update({ where: { id: document.id }, data: { ocrJson: raw } }).catch(() => undefined);
+      await db.tender.update({ where: { id: tenderId }, data: { ocrStatus: "FAILED", overallStatus: "DATA_VALIDATION_REQUIRED" } }).catch(() => undefined);
+    });
+  await audit(db, {
+    tenderId,
+    actor,
+    action: "Sent documents to Unfyd again",
+    entity: "TenderDocument",
+    detail: `${fileName} (same file uploaded on New tender)`,
+  });
 }
 
 /** If Unfyd never answered, open the tender for review from local text so the wait screen cannot hang forever. */
@@ -2594,27 +2657,36 @@ function requireAdmin(actor: Actor) {
   if (actor.role !== "ADMIN") throw new WorkflowError("Only a system administrator can remove tender data.");
 }
 
+async function tryDelete(work: () => PromiseLike<unknown>) {
+  try {
+    await work();
+  } catch (error) {
+    console.error("Tender cleanup step failed", error);
+  }
+}
+
 async function deleteTenderRows(tx: Tx, tenderId?: string) {
   const where = tenderId ? { tenderId } : undefined;
-  const tasks = await tx.workflowTask.findMany(tenderId ? { where: { tenderId } } : {});
-  const taskIds = tasks.map((task) => task.id);
-  if (taskIds.length) await tx.taskAction.deleteMany({ where: { taskId: { in: taskIds } } });
-  await tx.workflowTask.deleteMany(where ? { where } : {});
-  await tx.tenderField.deleteMany(where ? { where } : {});
-  await tx.tenderDocument.deleteMany(where ? { where } : {});
-  await tx.costingRecord.deleteMany(where ? { where } : {});
-  await tx.emdRecord.deleteMany(where ? { where } : {});
-  await tx.approvalRecord.deleteMany(where ? { where } : {});
-  await tx.bidSubmission.deleteMany(where ? { where } : {});
-  await tx.notificationLog.deleteMany(tenderId ? { where: { tenderId } } : { where: { tenderId: { not: null } } });
-  await tx.auditLog.deleteMany(tenderId ? { where: { tenderId } } : { where: { tenderId: { not: null } } });
+  const tasks = await tx.workflowTask.findMany(tenderId ? { where: { tenderId } } : {}).catch(() => []);
+  const taskIds = tasks.map((task: { id: string }) => task.id);
+  if (taskIds.length) await tryDelete(() => tx.taskAction.deleteMany({ where: { taskId: { in: taskIds } } }));
+  await tryDelete(() => tx.workflowTask.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.tenderField.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.tenderDocument.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.costingRecord.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.emdRecord.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.approvalRecord.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.bidSubmission.deleteMany(where ? { where } : {}));
+  await tryDelete(() => tx.notificationLog.deleteMany(tenderId ? { where: { tenderId } } : { where: { tenderId: { not: null } } }));
+  await tryDelete(() => tx.auditLog.deleteMany(tenderId ? { where: { tenderId } } : { where: { tenderId: { not: null } } }));
+  if (tenderId) await tryDelete(() => tx.whatsAppLog.deleteMany({ where: { tenderId } }));
 }
 
 /** Clears portal / GeM search rows that pointed at this tender so Import as tender can run again. */
 async function unlinkPortalListings(tx: Tx, tenderId: string) {
   const reset = { tenderId: "", status: "NEW", error: "", sentLine: "" };
-  await tx.gemBid.updateMany({ where: { tenderId }, data: reset });
-  await tx.siteTender.updateMany({ where: { tenderId }, data: reset });
+  await tryDelete(() => tx.gemBid.updateMany({ where: { tenderId }, data: reset }));
+  await tryDelete(() => tx.siteTender.updateMany({ where: { tenderId }, data: reset }));
 }
 
 /** Deletes one tender and the files, fields, tasks, costing, EMD, bids, emails, and history tied to it. */
@@ -2622,13 +2694,22 @@ export async function removeTender(actor: Actor, tenderId: string) {
   requireAdmin(actor);
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender) throw new WorkflowError("That tender was not found.");
-  const documents = await db.tenderDocument.findMany({ where: { tenderId } });
-  await db.$transaction(async (tx) => {
-    await unlinkPortalListings(tx, tenderId);
-    await deleteTenderRows(tx, tenderId);
-    await tx.tender.delete({ where: { id: tenderId } });
-  });
-  await Promise.all(documents.map((document) => deleteStored(document.storedPath).catch(() => undefined)));
+  const documents = await db.tenderDocument.findMany({ where: { tenderId } }).catch(() => []);
+  await unlinkPortalListings(db, tenderId);
+  await deleteTenderRows(db, tenderId);
+  try {
+    await db.tender.delete({ where: { id: tenderId } });
+  } catch (error) {
+    // Child rows with a foreign key can block the parent delete — wipe them again, then retry.
+    await deleteTenderRows(db, tenderId);
+    try {
+      await db.tender.delete({ where: { id: tenderId } });
+    } catch (again) {
+      const message = again instanceof Error ? again.message : String(again);
+      throw new WorkflowError(`Could not remove ${tender.recordId}: ${message}`);
+    }
+  }
+  await Promise.all((documents as { storedPath?: string }[]).map((document) => (document.storedPath ? deleteStored(document.storedPath).catch(() => undefined) : Promise.resolve())));
   return tender.recordId;
 }
 
@@ -2692,12 +2773,13 @@ export async function removeAllBonds(actor: Actor) {
 export async function removeAllTenderData(actor: Actor) {
   requireAdmin(actor);
   const documents = await db.tenderDocument.findMany();
-  const removed = await db.$transaction(async (tx) => {
-    await tx.gemBid.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
-    await tx.siteTender.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } });
-    await deleteTenderRows(tx);
-    return tx.tender.deleteMany();
-  });
+  const removed = await (async () => {
+    await tryDelete(() => db.gemBid.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } }));
+    await tryDelete(() => db.siteTender.updateMany({ data: { tenderId: "", status: "NEW", error: "", sentLine: "" } }));
+    await deleteTenderRows(db);
+    await tryDelete(() => db.whatsAppLog.deleteMany({}));
+    return db.tender.deleteMany();
+  })();
   await Promise.all(documents.map((document) => deleteStored(document.storedPath).catch(() => undefined)));
   return removed.count;
 }

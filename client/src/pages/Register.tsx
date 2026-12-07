@@ -111,8 +111,8 @@ export default function RegisterPage() {
                         <button
                           type="button"
                           className="icon-btn row-delete"
-                          aria-label={`Remove ${tender.recordId}`}
-                          title="Remove this tender"
+                          aria-label={`Delete ${tender.recordId}`}
+                          title="Delete this tender"
                           onClick={async () => {
                             const label = tender.projectName ? `${tender.recordId} (${tender.projectName})` : tender.recordId;
                             if (!window.confirm(`Remove ${label} and the records tied to it?`)) return;
@@ -120,6 +120,7 @@ export default function RegisterPage() {
                             form.set("tenderId", tender.id);
                             const result = await postAction("delete-tender", form);
                             setBanner(result?.error ? { tone: "bad", text: result.error } : { tone: "good", text: result?.ok || "Removed." });
+                            if (!result?.error) await reload();
                           }}
                         >
                           <TrashIcon />

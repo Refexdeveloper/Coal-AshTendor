@@ -272,8 +272,9 @@ function TenderData({
           className="actions"
           action={async (formData) => {
             const label = tender.projectName || tender.recordId;
-            if (!window.confirm(`Remove ${tender.recordId}${label && label !== tender.recordId ? ` (${label})` : ""} and the records tied to it?`)) return;
+            if (!window.confirm(`Delete ${tender.recordId}${label && label !== tender.recordId ? ` (${label})` : ""} and the records tied to it?`)) return;
             await run("delete-tender")(formData);
+            window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         >
           <input type="hidden" name="tenderId" value={tender.id} />
@@ -283,7 +284,7 @@ function TenderData({
             {tender.clientName ? <span className="muted"> · {tender.clientName}</span> : null}
           </span>
           <button className="btn ghost" type="submit">
-            Remove
+            Delete
           </button>
         </form>
       ))}

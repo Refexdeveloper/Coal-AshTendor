@@ -75,7 +75,12 @@ export async function createTenderAction(actor: User, formData: FormData): Promi
         tenderId: result.tenderId,
       };
     }
-    return { ok: result.recordId, tenderId: result.tenderId };
+    return {
+      ok: result.reused
+        ? `${result.recordId} already had this file — Unfyd OCR started again on that tender.`
+        : result.recordId,
+      tenderId: result.tenderId,
+    };
   } catch (error) {
     return failure(error);
   }
