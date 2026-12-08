@@ -28,8 +28,20 @@ export function Sidebar({
       </Link>
       <nav>
         <p className="nav-kicker">{role}</p>
-        {navFor(user.role).map((item) => {
-          const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href) && !(item.href === "/reports" && pathname.startsWith("/reports/users"));
+        {(() => {
+          const items = navFor(user.role);
+          return items.map((item) => {
+          const active =
+            item.href === "/"
+              ? pathname === "/"
+              : pathname === item.href ||
+                (pathname.startsWith(item.href + "/") &&
+                  !items.some(
+                    (other) =>
+                      other.href !== item.href &&
+                      other.href.startsWith(item.href) &&
+                      (pathname === other.href || pathname.startsWith(other.href + "/")),
+                  ));
           return (
             <Link key={item.href} to={item.href} className={active ? "active" : ""} title={item.label} onClick={onNavigate}>
               <NavIcon name={item.icon} />
@@ -37,7 +49,8 @@ export function Sidebar({
               {item.href === "/worklist" && openTasks > 0 ? <span className="nav-badge">{openTasks}</span> : null}
             </Link>
           );
-        })}
+        });
+        })()}
       </nav>
       <div className="who">
         <span className="avatar" aria-hidden>
