@@ -537,14 +537,17 @@ export async function reextractDocumentsAction(actor: User, formData: FormData):
   }
 }
 
-/** Replaces the bond register from the uploaded "Performance Bond & EMD ISB" workbook. */
+/** Adds the bonds from the uploaded "Performance Bond & EMD ISB" workbook that are not in the register yet. */
 export async function importBondsAction(actor: User, formData: FormData): Promise<ActionState> {
   try {
     const file = (await filesFrom(formData, "file"))[0];
     if (!file) return { error: "Choose the Excel workbook to import." };
     const { importBonds } = await import("./bonds");
     const result = await importBonds(actor, file);
-    return { ok: `Imported ${result.emd} EMD bonds and ${result.performance} performance bonds from ${file.name}.` };
+    const skipped = result.skipped ? ` ${result.skipped} already in the register were left as they are.` : "";
+    if (!result.emd && !result.performance) return { ok: `No new bonds in ${file.name}.${skipped}` };
+    const list = result.added.length <= 10 ? ` (${result.added.join(", ")})` : "";
+    return { ok: `Added ${result.emd} EMD bond${result.emd === 1 ? "" : "s"} and ${result.performance} performance bond${result.performance === 1 ? "" : "s"} from ${file.name}${list}.${skipped}` };
   } catch (error) {
     return failure(error);
   }

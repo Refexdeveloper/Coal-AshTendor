@@ -636,7 +636,7 @@ export function ImportPanel({
   onDone,
   run = importBondsAction,
   title = "Import the bond workbook",
-  note = "Upload the “Performance Bond & EMD ISB Data” .xlsx. Each sheet in the file replaces that part of the register.",
+  note = "Upload the “Performance Bond & EMD ISB Data” .xlsx. Only bonds not already in the register are added (matched by bond number); existing ones stay as they are.",
   hint = ".xlsx with an “EMD” and/or “Performance Bond” sheet",
 }: {
   onDone: () => void;

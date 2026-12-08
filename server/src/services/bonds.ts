@@ -247,7 +247,7 @@ function performanceRows(sheet: Sheet): BondRow[] {
     }));
 }
 
-/** Reads the workbook and replaces the register. Returns how many bonds of each kind were stored. */
+/** Reads the workbook and adds the bonds not yet in the register. Returns how many of each kind were added. */
 export { emdRows, performanceRows };
 
 export async function importBonds(actor: { id: string; role: string }, file: { name: string; buffer: Buffer }) {
@@ -261,13 +261,23 @@ export async function importBonds(actor: { id: string; role: string }, file: { n
   const rows = [...(emdSheet ? emdRows(emdSheet) : []), ...(pbSheet && pbSheet !== emdSheet ? performanceRows(pbSheet) : [])];
   if (!rows.length) throw new Error("No bonds were found in the workbook.");
   const importedAt = new Date();
-  await db.$transaction(async (tx) => {
-    // Only the kinds present in this workbook are replaced.
-    if (emdSheet) await tx.suretyBond.deleteMany({ where: { kind: "EMD" } });
-    if (pbSheet && pbSheet !== emdSheet) await tx.suretyBond.deleteMany({ where: { kind: "PERFORMANCE" } });
-    await tx.suretyBond.createMany({ data: rows.map((row) => ({ ...row, sourceFile: file.name.slice(0, 250), importedById: actor.id, importedAt })) });
-  });
-  return { emd: rows.filter((row) => row.kind === "EMD").length, performance: rows.filter((row) => row.kind === "PERFORMANCE").length };
+  // Only bonds not already in the register are added; existing rows and the edits made to them in the app stay.
+  // A bond is the same when its bond number has the same digits; one without a number, by tender and amount.
+  const digits = (value: unknown) => String(value ?? "").replace(/\D+/g, "");
+  const keyOf = (row: Record<string, unknown>) =>
+    digits(row.bondNumber) ? `${String(row.kind)}:${digits(row.bondNumber)}` : `${String(row.kind)}:${String(row.tenderRef ?? "").replace(/\s+/g, "").toLowerCase()}:${Number(row.amount) || 0}`;
+  const existing = new Set(((await db.suretyBond.findMany({})) as { kind: string; bondNumber: string; tenderRef: string; amount: number | null }[]).map(keyOf));
+  const fresh = rows.filter((row) => !existing.has(keyOf(row)));
+  if (fresh.length) {
+    await db.suretyBond.createMany({ data: fresh.map((row) => ({ ...row, sourceFile: file.name.slice(0, 250), importedById: actor.id, importedAt })) });
+  }
+  const count = (list: typeof rows, kind: string) => list.filter((row) => row.kind === kind).length;
+  return {
+    emd: count(fresh, "EMD"),
+    performance: count(fresh, "PERFORMANCE"),
+    skipped: rows.length - fresh.length,
+    added: fresh.map((row) => String(row.bondNumber || row.tenderRef || "").trim()).filter(Boolean),
+  };
 }
 
 export async function listBonds() {
