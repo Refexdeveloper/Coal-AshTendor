@@ -118,6 +118,7 @@ const ACTION_DOCS: { name: string; summary: string; tag: string; fields?: Record
   { name: "upload-bg-documents", summary: "Upload BG scans", tag: "Actions — bonds & BG", files: true },
   { name: "delete-guarantee", summary: "Delete one bank guarantee", tag: "Actions — bonds & BG", fields: { id: { type: "string" } }, admin: true },
   { name: "clear-guarantees", summary: "Clear the BG register", tag: "Actions — bonds & BG", admin: true },
+  { name: "add-bond", summary: "Add a surety bond (EMD, PBG or APBG)", tag: "Actions — bonds & BG", files: true },
   { name: "update-bond", summary: "Update a surety bond", tag: "Actions — bonds & BG" },
   { name: "upload-bond-documents", summary: "Upload ISB / bond documents", tag: "Actions — bonds & BG", files: true },
   { name: "delete-bond", summary: "Delete one surety bond", tag: "Actions — bonds & BG", fields: { id: { type: "string" } }, admin: true },

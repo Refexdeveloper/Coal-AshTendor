@@ -11,6 +11,7 @@ import { CountUp } from "@client/components/feature/count-up";
 import { playCardFx, scrollToElement, type CardFx } from "@client/components/feature/fx";
 import { Icon, PlantArt } from "@client/pages/executive/ExecutiveView";
 import { BondEditForm } from "@client/pages/bonds/BondEdit";
+import type { BondDocument } from "@client/pages/bonds/BondDocuments";
 import { day } from "@client/pages/bonds/Bonds";
 import type { SuretyBond } from "@client/lib/types";
 import { inr } from "@client/utils/money";
@@ -161,9 +162,17 @@ function EditRow({ row, onDone }: { row: Row; onDone: () => void }) {
 }
 
 function IsbEditor({ id, onDone }: { id: string; onDone: () => void }) {
-  const { data, error, reload } = useApi<{ bond: SuretyBond }>(`/bonds/${encodeURIComponent(id)}`);
+  const { data, error, reload } = useApi<{ bond: SuretyBond; documents: BondDocument[]; canUpload: boolean }>(`/bonds/${encodeURIComponent(id)}`);
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <Loading />;
-  return <BondEditForm bond={data.bond} onDone={onDone} />;
+  return (
+    <BondEditForm
+      bond={data.bond}
+      documents={data.documents}
+      canUpload={data.canUpload}
+      onDone={onDone}
+      onDocumentsChange={() => void reload()}
+    />
+  );
 }
 
 function ConvertToSd({ row, onDone }: { row: Row; onDone: () => void }) {

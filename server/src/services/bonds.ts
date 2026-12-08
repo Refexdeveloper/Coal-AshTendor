@@ -302,27 +302,82 @@ function formDay(value: unknown) {
   return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
 }
 
+/** Form type → stored kind + usedFor. PBG/APBG are both PERFORMANCE; APBG sets usedFor to APS. */
+function bondTypeFromForm(formData: FormData) {
+  const raw = clean(String(formData.get("kind") || "")).toUpperCase();
+  if (raw === "EMD") return { kind: "EMD" as const, usedFor: clean(String(formData.get("usedFor") || "")) };
+  if (raw === "APBG") return { kind: "PERFORMANCE" as const, usedFor: "APS" };
+  const usedFor = clean(String(formData.get("usedFor") || ""));
+  return { kind: "PERFORMANCE" as const, usedFor: usedFor || (raw === "PBG" || raw === "PERFORMANCE" ? "PS" : usedFor) };
+}
+
+function bondFieldsFromForm(formData: FormData) {
+  const { kind, usedFor } = bondTypeFromForm(formData);
+  const serial = clean(String(formData.get("serialNo") || ""));
+  const serialNo = serial && Number.isFinite(Number(serial)) ? Math.trunc(Number(serial)) : null;
+  const data: Record<string, unknown> = { kind, serialNo, usedFor };
+  for (const key of BOND_TEXT) {
+    if (key === "usedFor") continue;
+    data[key] = clean(String(formData.get(key) || ""));
+  }
+  for (const key of BOND_MONEY) data[key] = formMoney(formData.get(key));
+  const days = clean(String(formData.get("bondDays") || ""));
+  data.bondDays = days && Number.isFinite(Number(days)) ? Math.trunc(Number(days)) : null;
+  for (const key of BOND_DATES) data[key] = formDay(formData.get(key));
+  return data;
+}
+
 /** Saves every field of one surety bond. Blank numbers and dates are cleared. */
 export async function updateBond(actor: { id: string; name: string; role: string }, formData: FormData) {
   if (!BOND_EDITORS.includes(actor.role)) throw new Error("You cannot edit this ISB.");
   const id = clean(String(formData.get("id") || ""));
   const bond = await db.suretyBond.findUnique({ where: { id } });
   if (!bond) throw new Error("Bond not found.");
-  const kind = clean(String(formData.get("kind") || ""));
-  const serial = clean(String(formData.get("serialNo") || ""));
-  const serialNo = serial && Number.isFinite(Number(serial)) ? Math.trunc(Number(serial)) : null;
-  const data: Record<string, unknown> = {
-    kind: kind === "PERFORMANCE" ? "PERFORMANCE" : "EMD",
-    serialNo,
-  };
-  for (const key of BOND_TEXT) data[key] = clean(String(formData.get(key) || ""));
-  for (const key of BOND_MONEY) data[key] = formMoney(formData.get(key));
-  const days = clean(String(formData.get("bondDays") || ""));
-  data.bondDays = days && Number.isFinite(Number(days)) ? Math.trunc(Number(days)) : null;
-  for (const key of BOND_DATES) data[key] = formDay(formData.get(key));
+  const data = bondFieldsFromForm(formData);
   await db.suretyBond.update({ where: { id }, data });
   await db.auditLog.create({
     data: { actorId: actor.id, actorName: actor.name, action: "Updated ISB", entity: "SuretyBond", detail: `${data.bondNumber || bond.bondNumber} · ${data.kind}` },
   });
   return { id, bondNumber: String(data.bondNumber || bond.bondNumber || "ISB") };
+}
+
+/** Adds one ISB (EMD, PBG or APBG) to the register, with optional scanned copies. */
+export async function createBond(
+  actor: { id: string; name: string; role: string },
+  formData: FormData,
+  files: { name: string; type: string; buffer: Buffer }[] = [],
+) {
+  if (!BOND_MANAGERS.includes(actor.role)) throw new Error("Only Accounts, the ISB owner, coordinators, the Department Head or an administrator can add an ISB.");
+  const data = bondFieldsFromForm(formData);
+  const bondNumber = clean(String(data.bondNumber || ""));
+  if (bondNumber.length < 4) throw new Error("Enter the bond number.");
+  const digits = bondNumber.replace(/\D+/g, "");
+  const existing = await db.suretyBond.findMany({ select: { serialNo: true, bondNumber: true, kind: true } });
+  if (digits && existing.some((row: { bondNumber: string; kind: string }) => row.kind === data.kind && row.bondNumber.replace(/\D+/g, "") === digits)) {
+    throw new Error(`Bond number ${bondNumber} is already in the register.`);
+  }
+  const serialNo =
+    data.serialNo != null
+      ? (data.serialNo as number)
+      : existing.reduce((max: number, row: { serialNo: number | null }) => Math.max(max, row.serialNo ?? 0), 0) + 1;
+  const saved = await db.suretyBond.create({
+    data: {
+      ...data,
+      serialNo,
+      bondNumber,
+      sourceFile: "Added in the register",
+      importedById: actor.id,
+      importedAt: new Date(),
+    },
+  });
+  let documents = 0;
+  if (files.length) {
+    const { storeBondDocuments } = await import("./bond-documents");
+    const stored = await storeBondDocuments(actor, files, saved.id as string);
+    documents = stored.stored;
+  }
+  await db.auditLog.create({
+    data: { actorId: actor.id, actorName: actor.name, action: "Added ISB", entity: "SuretyBond", detail: `${bondNumber} · ${data.kind}` },
+  });
+  return { id: saved.id as string, bondNumber, documents };
 }

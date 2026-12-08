@@ -11,6 +11,7 @@ export const taskAction = bound("task");
 export const importBondsAction = bound("import-bonds");
 export const importGuaranteesAction = bound("import-guarantees");
 export const addGuaranteeAction = bound("add-guarantee");
+export const addBondAction = bound("add-bond");
 export const updateEmdRegisterAction = bound("update-emd");
 export const updateBondAction = bound("update-bond");
 export const convertEmdToSdAction = bound("convert-emd-sd");

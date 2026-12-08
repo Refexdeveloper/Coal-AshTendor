@@ -197,10 +197,20 @@ export function AddGuaranteeForm({ onDone, defaultType = "PBG", guarantee, hideE
           Details
           <input name="details" defaultValue={guarantee?.details ?? ""} />
         </label>
-        <label className="wide">
-          {editing ? "Add issuance documents" : "Issuance documents"}
-          <input name="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp" />
-        </label>
+        <div className="wide bond-edit-docs panel" style={{ padding: "12px 14px" }}>
+          <header className="panel-head" style={{ marginBottom: 8 }}>
+            <div>
+              <h2 style={{ fontSize: "1rem", margin: 0 }}>Upload documents</h2>
+              <p className="muted" style={{ margin: "4px 0 0" }}>
+                {editing ? "Add issuance scans for this guarantee (existing files stay)." : "Attach the issuance scan(s) with this guarantee."}
+              </p>
+            </div>
+          </header>
+          <label className="wide" style={{ margin: 0 }}>
+            {editing ? "Add issuance documents" : "Issuance documents"}
+            <input name="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.webp" />
+          </label>
+        </div>
 
         <div className="wide bg-add-amendments">
           <div className="bg-add-amend-head">

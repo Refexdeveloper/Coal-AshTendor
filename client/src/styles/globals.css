@@ -2570,6 +2570,12 @@ a.count-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px -14px 
 .dk-hero:has(.period-panel) { z-index: 30; }
 
 /* BG documents */
+.bond-edit { display: grid; gap: 16px; }
+.bond-edit-docs { margin: 0; }
+.bond-edit-doc-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.bond-edit-doc-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line, #e4e7ef); border-radius: 10px; background: #fff; }
+.bond-edit-doc-list strong { display: block; }
+.bond-edit-doc-list small { color: var(--muted); word-break: break-all; }
 .bgdoc-upload { display: grid; gap: 10px; margin-bottom: 14px; }
 .bgdoc-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .bgdoc-pick .muted { flex: 1 1 260px; font-size: 0.82rem; }

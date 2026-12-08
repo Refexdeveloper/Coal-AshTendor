@@ -123,10 +123,13 @@ export default function BondDetailPage() {
       {editing && data.canEdit ? (
         <BondEditForm
           bond={data.bond}
+          documents={data.documents}
+          canUpload={data.canUpload}
           onDone={() => {
             setEditing(false);
             void reload();
           }}
+          onDocumentsChange={() => void reload()}
         />
       ) : null}
 

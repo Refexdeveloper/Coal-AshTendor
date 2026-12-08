@@ -1,6 +1,7 @@
 import { useActionState, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { BondDocUploader } from "./BondDocuments";
+import { AddBondForm } from "./BondEdit";
 import { useApi } from "@client/api/client";
 import { importBondsAction } from "@client/api/actions";
 import type { ActionState } from "@client/api/action-state";
@@ -155,6 +156,7 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
   const [params, setParams] = useSearchParams();
   const [importing, setImporting] = useState(false);
   const [uploadingDocs, setUploadingDocs] = useState(false);
+  const [addingBond, setAddingBond] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const [allRows, setAllRows] = useState(false);
@@ -277,12 +279,26 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
           <div className="dk-hero-tools">
             {toggle}
             {data.canImport ? (
-              <button type="button" className={`dk-btn${importing ? " is-on" : ""}`} onClick={() => setImporting((value) => !value)}>
-                {importing ? "Close import" : "Import Excel"}
-              </button>
+              <>
+                <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
+                  {addingBond ? "Close" : "Add ISB"}
+                </button>
+                <button type="button" className={`dk-btn${importing ? " is-on" : ""}`} onClick={() => setImporting((value) => !value)}>
+                  {importing ? "Close import" : "Import Excel"}
+                </button>
+              </>
             ) : null}
           </div>
         </section>
+        {addingBond ? (
+          <AddBondForm
+            defaultType={filter.kind === "APBG" ? "APBG" : "PBG"}
+            onDone={() => {
+              setAddingBond(false);
+              void reload();
+            }}
+          />
+        ) : null}
         {importing ? <ImportPanel onDone={() => void reload()} /> : null}
         <p className="panel muted">No bonds in the register.</p>
       </div>
@@ -318,6 +334,9 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
           <PeriodPicker key={byExpiry ? "expiry" : "issued"} value={filter.period || "all"} onChange={(key) => setFilter("period", key)} earliest={earliest} compact align="right" future={byExpiry} />
           {data.canImport ? (
             <>
+              <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
+                {addingBond ? "Close" : "Add ISB"}
+              </button>
               <button type="button" className={`dk-btn${uploadingDocs ? " is-on" : ""}`} onClick={() => setUploadingDocs((value) => !value)}>
                 {uploadingDocs ? "Close documents" : "Upload documents"}
               </button>
@@ -329,6 +348,15 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
         </div>
       </section>
 
+      {addingBond ? (
+        <AddBondForm
+          defaultType={filter.kind === "APBG" ? "APBG" : "PBG"}
+          onDone={() => {
+            setAddingBond(false);
+            void reload();
+          }}
+        />
+      ) : null}
       {importing ? <ImportPanel onDone={() => void reload()} /> : null}
       {uploadingDocs ? (
         <section className="dk-panel">

@@ -609,6 +609,18 @@ export async function updateBondAction(actor: User, formData: FormData): Promise
   }
 }
 
+/** Adds one ISB (EMD, PBG or APBG) with optional scanned copies. */
+export async function addBondAction(actor: User, formData: FormData): Promise<ActionState> {
+  try {
+    const { createBond } = await import("./bonds");
+    const result = await createBond(actor, formData, await filesFrom(formData, "files"));
+    const notes = [`${result.bondNumber} added`, result.documents ? `${result.documents} document${result.documents === 1 ? "" : "s"} stored` : ""].filter(Boolean);
+    return { ok: `${notes.join(" · ")}.`, tenderId: result.id };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** Saves one tender's EMD instrument, and its refund or security-deposit conversion. */
 export async function updateEmdRegisterAction(actor: User, formData: FormData): Promise<ActionState> {
   try {
