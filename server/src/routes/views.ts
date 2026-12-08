@@ -4,7 +4,7 @@ import { ssoStatus } from "../services/refexone";
 import { directoryConfigured, lastSync, syncSchedule } from "../services/refexone-directory";
 import type { Calendar } from "../utils/calendar";
 import { canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr } from "../services/domain";
-import { WORKABLE } from "../utils/labels";
+import { CLOSED_OVERALL, WORKABLE } from "../utils/labels";
 import { loadReports } from "../services/metrics";
 import { db } from "../db";
 import { publicUser } from "../middleware/auth";
@@ -93,7 +93,14 @@ views.get("/worklist", async (req, res) => {
     db.workflowTask.findMany({ where: mineWhere(req.actor!.id), include: { tender: true }, orderBy: { dueAt: "asc" } }),
     getCalendar(),
   ]);
-  res.json({ tasks, calendar: calendarJson(calendar) });
+  // Closed tenders (deadline miss confirmed as not participated, rejected, won/lost, …) leave the worklist.
+  // Missed-deadline cards stay until Participated / Not participated is chosen, so people can open the full report.
+  const open = tasks.filter((task) => {
+    const status = String(task.tender?.overallStatus ?? "");
+    if (status === "NOT_BID_DEADLINE_MISSED") return true;
+    return !CLOSED_OVERALL.includes(status);
+  });
+  res.json({ tasks: open, calendar: calendarJson(calendar) });
 });
 
 views.get("/register", async (req, res) => {

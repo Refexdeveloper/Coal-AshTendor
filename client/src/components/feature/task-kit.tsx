@@ -47,6 +47,8 @@ const SUCCESS: Record<string, { message: string; celebrate?: boolean }> = {
   "bg-request": { message: "BG letter details saved. Open the letter to print or download it." },
   "emd-clarify": { message: "Letter details and documents saved. The EMD task was created." },
   bid: { message: "Bid submission recorded.", celebrate: true },
+  "deadline-participated": { message: "Participated — steps reopened. Continue the workflow and upload bid evidence.", celebrate: true },
+  "deadline-not-participated": { message: "Not participated — this tender’s steps are closed." },
   exception: { message: "Exception closed." },
   "assign-submitter": { message: "Bid submitter assigned." },
   "assign-task": { message: "Assigned with your remark. That person has been emailed." },

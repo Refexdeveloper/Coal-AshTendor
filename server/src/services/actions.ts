@@ -202,7 +202,14 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
     else if (intent === "set-line") await domain.setBusinessLine(actor, tenderId, String(formData.get("businessLine") || ""));
     else if (intent === "assign-submitter") await domain.assignSubmitter(actor, tenderId, String(formData.get("submitterId") || ""));
     else if (intent === "close") await domain.closeBusiness(actor, tenderId, notes);
-    else if (intent === "outcome") {
+    else if (intent === "deadline-participated" || intent === "deadline-not-participated") {
+      const result = await domain.resolveDeadlineMiss(actor, tenderId, intent === "deadline-participated" ? "participated" : "not-participated", notes);
+      return {
+        ok: result.reopened
+          ? "Marked as participated. Steps are open again — continue the workflow and upload bid evidence."
+          : "Marked as not participated. All steps for this tender are closed.",
+      };
+    } else if (intent === "outcome") {
       const outcome = String(formData.get("outcome") || "");
       if (outcome !== "WON" && outcome !== "LOST" && outcome !== "CANCELLED") {
         throw new WorkflowError("Choose Won, Lost, or Cancelled.");

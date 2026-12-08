@@ -2216,7 +2216,9 @@ export async function recordBid(
   const submittedAt = input.submittedAt ? parseDateTime(input.submittedAt.replace("T", " "), calendar.timeZone) : null;
   if (["BID_SUBMITTED_EVIDENCE_PENDING", "BID_SUBMITTED_EVIDENCE_RECORDED"].includes(input.status)) {
     if (!submittedAt) throw new WorkflowError("Enter the portal submission date and time.");
-    if (tender.bidSubmissionEnd && submittedAt.getTime() > tender.bidSubmissionEnd.getTime()) {
+    // After "Participated" on a missed deadline the tender is open again so evidence can be uploaded even if the clock has passed.
+    const reopenedAfterMiss = !CLOSED_OVERALL.includes(tender.overallStatus) && Boolean(tender.bidSubmissionEnd && tender.bidSubmissionEnd.getTime() < Date.now());
+    if (tender.bidSubmissionEnd && submittedAt.getTime() > tender.bidSubmissionEnd.getTime() && !reopenedAfterMiss) {
       throw new WorkflowError("That submission time is after the bid deadline. A late click cannot be stored as a successful bid.");
     }
   }
@@ -2511,6 +2513,7 @@ async function markMissed(tenderId: string, source: string) {
   if (["BID_SUBMITTED_EVIDENCE_PENDING", "BID_SUBMITTED_EVIDENCE_RECORDED"].includes(tender.bidStatus)) return;
   if (!tender.bidSubmissionEnd || tender.bidSubmissionEnd.getTime() > Date.now()) return;
   const calendar = await getCalendar();
+  const closedAt = new Date();
   await db.$transaction(async (tx) => {
     await tx.tender.update({
       where: { id: tenderId },
@@ -2518,7 +2521,7 @@ async function markMissed(tenderId: string, source: string) {
         overallStatus: "NOT_BID_DEADLINE_MISSED",
         bidStatus: "NOT_BID_DEADLINE_MISSED",
         deadlineMissed: true,
-        closedAt: new Date(),
+        closedAt,
         closureReason: "Bid submission deadline passed without a recorded submission.",
       },
     });
@@ -2526,6 +2529,11 @@ async function markMissed(tenderId: string, source: string) {
       where: { tenderId },
       create: { tenderId, submitterId: tender.submitterId || "", status: "NOT_BID_DEADLINE_MISSED" },
       update: { status: "NOT_BID_DEADLINE_MISSED" },
+    });
+    // Open steps pause as cancelled so the worklist shows the miss; Participated can reopen them.
+    await tx.workflowTask.updateMany({
+      where: { tenderId, status: { in: OPEN_TASK } },
+      data: { status: "CANCELLED", comments: "Paused — bid deadline missed without a recorded submission." },
     });
   });
   const coordinator = await db.user.findFirst({ where: { personKey: "coordinator", active: true } });
@@ -2535,6 +2543,94 @@ async function markMissed(tenderId: string, source: string) {
     addresses: await emailsFor([tender.createdById, tender.submitterId || "", coordinator?.id || ""]),
     extra: { dueAt: formatWhen(tender.bidSubmissionEnd, calendar.timeZone), detail: source },
   });
+}
+
+/**
+ * After "Not Bid — Deadline Missed": Participated reopens steps so bid evidence can be uploaded;
+ * Not participated closes every open step for good.
+ */
+export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice: "participated" | "not-participated", notes = "") {
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender || tender.overallStatus !== "NOT_BID_DEADLINE_MISSED") {
+    throw new WorkflowError("This tender is not sitting on a missed bid deadline.");
+  }
+  const canDecide =
+    MANAGER_ROLES.includes(actor.role) ||
+    actor.role === "GROUP_CEO" ||
+    actor.role === "BID_SUBMITTER" ||
+    actor.id === tender.submitterId ||
+    actor.id === tender.createdById;
+  if (!canDecide) throw new WorkflowError("You cannot decide participation on this tender.");
+
+  if (choice === "not-participated") {
+    const reason = notes.trim() || "Not participated — bid deadline missed and the team confirmed no bid was made.";
+    await db.$transaction(async (tx) => {
+      await tx.tender.update({
+        where: { id: tenderId },
+        data: {
+          overallStatus: "NOT_BID_DEADLINE_MISSED",
+          bidStatus: "NOT_BID_DEADLINE_MISSED",
+          deadlineMissed: true,
+          closedAt: tender.closedAt ?? new Date(),
+          closureReason: reason,
+        },
+      });
+      await tx.workflowTask.updateMany({
+        where: { tenderId, status: { in: WORKABLE } },
+        data: { status: "CANCELLED", comments: reason, completedAt: new Date(), completedById: actor.id },
+      });
+      await audit(tx, { tenderId, actor, action: "Not participated after deadline miss", entity: "Tender", detail: reason });
+    });
+    return { choice, reopened: false };
+  }
+
+  // Participated: reopen the tender so costing/EMD/bid steps and uploads can continue.
+  const overallStatus =
+    tender.relevanceStatus === "APPROVED"
+      ? tender.costingStatus === "APPROVED" && ["COMPLETED", "SUBMITTED_EVIDENCE"].includes(tender.emdStatus) && tender.submitterId
+        ? "READY_TO_BID"
+        : "APPROVED_IN_PROGRESS"
+      : tender.relevanceStatus === "PENDING"
+        ? "PENDING_RELEVANCE"
+        : "DATA_VALIDATION_REQUIRED";
+  const detail = notes.trim() || "Participated — tender reopened so remaining steps and bid evidence upload can continue.";
+  const closedAt = tender.closedAt;
+  await db.$transaction(async (tx) => {
+    await tx.tender.update({
+      where: { id: tenderId },
+      data: {
+        overallStatus,
+        bidStatus: "NOT_YET_SUBMITTED",
+        deadlineMissed: false,
+        closedAt: null,
+        closureReason: "",
+      },
+    });
+    await tx.bidSubmission.upsert({
+      where: { tenderId },
+      create: { tenderId, submitterId: tender.submitterId || "", status: "NOT_YET_SUBMITTED" },
+      update: { status: "NOT_YET_SUBMITTED" },
+    });
+    // Bring back steps paused when the deadline was marked missed (not older send-backs).
+    const paused = await tx.workflowTask.findMany({ where: { tenderId, status: "CANCELLED" } });
+    const reopenIds = paused
+      .filter((task: { id: string; comments: string; updatedAt: Date }) => {
+        if (/deadline missed/i.test(task.comments || "")) return true;
+        if (!closedAt) return false;
+        const at = new Date(task.updatedAt).getTime();
+        return at >= closedAt.getTime() - 5 * 60 * 1000 && at <= closedAt.getTime() + 5 * 60 * 1000;
+      })
+      .map((task: { id: string }) => task.id);
+    if (reopenIds.length) {
+      await tx.workflowTask.updateMany({
+        where: { id: { in: reopenIds } },
+        data: { status: "NOT_STARTED", comments: detail },
+      });
+    }
+    await audit(tx, { tenderId, actor, action: "Participated after deadline miss", entity: "Tender", detail });
+  });
+  if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
+  return { choice, reopened: true };
 }
 
 let lastAutomation = 0;

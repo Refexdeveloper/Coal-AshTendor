@@ -3351,6 +3351,10 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .admin-sendback { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: 0 0 10px; }
 .admin-sendback .muted { font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
 .admin-sendback-btn { border-color: #fdba74; color: #c2410c; }
+.deadline-miss-panel { border-color: #fecaca; background: linear-gradient(180deg, #fff7f7, #fff); margin-bottom: 12px; }
+.deadline-miss-panel .panel-head h2 { color: #b91c1c; }
+.deadline-miss-actions .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.deadline-miss-form { margin: 0; }
 
 /* Full name of a tender category, above its button on the dashboard */
 .line-tip {

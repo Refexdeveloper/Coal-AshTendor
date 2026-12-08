@@ -54,7 +54,7 @@ import { Countdown } from "@client/components/feature/countdown";
 import { StageTrack, type GemProgress, type StagePlan } from "@client/components/feature/stage-track";
 import { GemResults } from "@client/components/feature/gem-results";
 import type { TaskContext } from "@client/components/feature/task-kit";
-import { AdminSendBack, ManagePanel, TaskCards, UploadForm } from "@client/components/feature/workbench";
+import { AdminSendBack, DeadlineMissPanel, ManagePanel, TaskCards, UploadForm } from "@client/components/feature/workbench";
 import { ExecutiveBrief, StageHistory } from "@client/pages/tenders/ExecutiveTender";
 
 const PdfViewer = lazy(() => import("@client/components/feature/pdf-viewer"));
@@ -290,7 +290,15 @@ export default function TenderPage() {
   const day = dayLengthMinutes(calendar);
   const tz = calendar.timeZone;
   const closed = CLOSED_OVERALL.includes(tender.overallStatus);
-  const adminExtend = closed && tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && actor.role === "ADMIN";
+  const deadlineMissed = tender.overallStatus === "NOT_BID_DEADLINE_MISSED";
+  const canResolveMiss =
+    deadlineMissed &&
+    (MANAGER_ROLES.includes(actor.role) ||
+      actor.role === "GROUP_CEO" ||
+      actor.role === "BID_SUBMITTER" ||
+      actor.id === tender.submitterId ||
+      actor.id === tender.createdById);
+  const adminExtend = deadlineMissed && actor.role === "ADMIN";
   const checklist = data.checklist;
   const notice = tender.documents.find((document) => document.docType === "NOTICE");
   // Where the tender was found (newer imports keep it on the tender; older website imports take it from the listing).
@@ -515,13 +523,18 @@ export default function TenderPage() {
       {tender.ocrStatus === "FAILED" && tender.documents.length ? (
         <p className="banner bad">Text could not be read from the upload. Enter the fields in Tender details, or upload a readable copy. The workflow stays open.</p>
       ) : null}
+      {canResolveMiss ? <DeadlineMissPanel tenderId={tender.id} /> : null}
       {adminExtend ? (
         <p className="banner warn">
-          This bid deadline was missed. Change <b>Bid submission end date</b> to a later date and time, then save. The tender opens again from where it stopped.
+          Optional: change <b>Bid submission end date</b> to a later date and time, then save — or use Participated / Not participated above.
         </p>
-      ) : closed ? (
+      ) : closed && !deadlineMissed ? (
         <p className="banner neutral">
           <b>Closed — {OVERALL[tender.overallStatus]?.label ?? tender.overallStatus}.</b> {tender.closureReason || tender.outcomeNotes}
+        </p>
+      ) : deadlineMissed && !canResolveMiss ? (
+        <p className="banner bad">
+          <b>Not Bid — Deadline Missed.</b> {tender.closureReason || "Waiting for participation decision from the submitter or a manager."}
         </p>
       ) : null}
 

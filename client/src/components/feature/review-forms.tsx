@@ -303,7 +303,9 @@ export function BidWizard({ taskId, tenderId, ctx, canAuthorize }: { taskId: str
   const [exception, setException] = useState("");
   const now = useNow();
   const submitted = status.startsWith("BID_SUBMITTED");
-  const late = Boolean(when && ctx.deadline && new Date(when).getTime() > new Date(ctx.deadline).getTime());
+  // After "Participated" on a missed deadline the portal time may be after the clock; still allow recording evidence.
+  const deadlinePassed = Boolean(ctx.deadline && new Date(ctx.deadline).getTime() < Date.now());
+  const late = Boolean(when && ctx.deadline && new Date(when).getTime() > new Date(ctx.deadline).getTime() && !deadlinePassed);
   const missingTime = submitted && !when;
   const missingProof = status === "BID_SUBMITTED_EVIDENCE_RECORDED" && !fileName && !exception.trim();
   const detailsOk = !missingTime && !late && !missingProof;
@@ -386,6 +388,7 @@ export function BidWizard({ taskId, tenderId, ctx, canAuthorize }: { taskId: str
             </button>
           </span>
           {late ? <small className="text-bad">That is after the bid deadline. A late submission can't be recorded as a bid.</small> : null}
+          {!late && deadlinePassed && when ? <small className="muted">Deadline has passed; recording evidence after Participated is allowed.</small> : null}
         </label>
         <label>
           Submission reference / bid ID

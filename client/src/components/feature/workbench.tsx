@@ -1,6 +1,7 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useActionState, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ROLES, STAGE, STAGE_HELP, TASK } from "@client/lib/labels";
+import type { ActionState } from "@client/api/action-state";
 import { BidWizard, DeptReview, RelevanceReview } from "./review-forms";
 import { AmountInput, BoundForm, FilePick, type TaskContext } from "./task-kit";
 import { Status } from "@client/components/base/pill";
@@ -102,6 +103,58 @@ function SendBack({ tenderId, taskId }: { tenderId: string; taskId: string }) {
         </StepPopup>
       ) : null}
     </>
+  );
+}
+
+/**
+ * On "Not Bid — Deadline Missed": say whether the team participated (reopen steps + upload)
+ * or did not (close every step).
+ */
+export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
+  const [state, action] = useActionState(async (_previous: ActionState | null, formData: FormData) => {
+    const result = await taskAction(null, formData);
+    if (result?.ok) {
+      const intent = String(formData.get("intent") || "");
+      fxToast(
+        intent === "deadline-participated"
+          ? "Participated — steps reopened. Continue the workflow and upload bid evidence."
+          : "Not participated — this tender’s steps are closed.",
+      );
+      window.setTimeout(() => window.location.reload(), 400);
+    }
+    return result;
+  }, null as ActionState | null);
+  return (
+    <section className="panel deadline-miss-panel">
+      <header className="panel-head">
+        <div>
+          <h2>Bid deadline missed</h2>
+          <p className="muted">Did Coal &amp; Ash participate on the portal before the deadline?</p>
+        </div>
+      </header>
+      <div className="deadline-miss-actions">
+        <form action={action} className="form-grid deadline-miss-form">
+          <input type="hidden" name="tenderId" value={tenderId} />
+          <label className="wide">
+            Note (optional)
+            <textarea name="notes" rows={2} placeholder="Portal reference, why it was marked missed, or why you are not bidding" />
+          </label>
+          {state?.error ? <p className="banner bad wide">{state.error}</p> : null}
+          <div className="actions wide">
+            <Submit name="intent" value="deadline-participated">
+              Participated — reopen steps &amp; upload
+            </Submit>
+            <Submit name="intent" value="deadline-not-participated" variant="ghost">
+              Not participated — close all steps
+            </Submit>
+          </div>
+          <p className="muted wide">
+            <b>Participated</b> opens the tender again so remaining steps run and you can upload bid evidence.{" "}
+            <b>Not participated</b> closes every open step for this tender.
+          </p>
+        </form>
+      </div>
+    </section>
   );
 }
 
