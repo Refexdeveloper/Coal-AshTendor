@@ -149,13 +149,18 @@ export function ownerEmails(stage: string, tender: RoutingTender) {
 }
 
 /** Active user ids that own a stage. Falls back to `fallbackRole` holders when nobody on the list can sign in. */
-export async function ownersFor(stage: string, tender: RoutingTender, fallbackRole?: string) {
-  // Sales input uses the person chosen at relevance review, not the state keyword guess.
-  if (stage === "SALES_INPUT" && tender.salesOwnerId) {
-    const chosen = await db.user.findFirst({ where: { id: tender.salesOwnerId, active: true } });
+export async function ownersFor(stage: string, tender: RoutingTender | null | undefined, fallbackRole?: string) {
+  const row = tender ?? {};
+  // Sales input uses the person chosen at relevance review, not the state keyword guess — and only that one person.
+  if (stage === "SALES_INPUT" && row.salesOwnerId) {
+    const chosen = await db.user.findFirst({ where: { id: row.salesOwnerId, active: true } });
     if (chosen) return [chosen.id];
+    // Chosen person left — do not fall back to every Sales login.
+    return [];
   }
-  const emails = ownerEmails(stage, stage === "RELEVANCE" ? await withType(tender) : tender);
+  // Before relevance approval there is no Sales input owner yet.
+  if (stage === "SALES_INPUT") return [];
+  const emails = ownerEmails(stage, stage === "RELEVANCE" ? await withType(row) : row);
   const users = emails.length ? await db.user.findMany({ where: { email: { in: emails }, active: true } }) : [];
   if (users.length) return emails.map((email) => users.find((user: { email: string }) => user.email.toLowerCase() === email)?.id).filter((id): id is string => Boolean(id));
   if (!fallbackRole) return [];
@@ -170,6 +175,8 @@ export async function plannedOwners(tender: RoutingTender & { emdType?: string |
   const instrument =
     tender.emdType === "ISB" ? ownerEmails("EMD_ISB", tender) : tender.emdType === "UNCLEAR" || !tender.emdType ? [...ownerEmails("EMD_BG", tender), ...ownerEmails("EMD_ISB", tender)] : ownerEmails("EMD_BG", tender);
   const wanted = new Map([...stages.map((stage) => [stage, ownerEmails(stage, tender)] as const), ["EMD_INSTRUMENT", instrument] as const]);
+  // Sales input is empty until relevance picks one person — never list the whole state team as if they own it.
+  wanted.set("SALES_INPUT", []);
   const salesOwner = tender.salesOwnerId ? await db.user.findUnique({ where: { id: tender.salesOwnerId } }) : null;
   if (salesOwner) wanted.set("SALES_INPUT", [salesOwner.email]);
   const emails = [...new Set([...wanted.values()].flat())];

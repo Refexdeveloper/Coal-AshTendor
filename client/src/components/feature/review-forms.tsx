@@ -103,7 +103,7 @@ export function RelevanceReview({
               </option>
             ))}
           </select>
-          <small className="muted">Only this person gets the Sales input step — not auto-assigned from location text.</small>
+          <small className="muted">Only this one person gets the Sales input step. Relevance review stays with the reviewers — Sales is not assigned there.</small>
         </label>
       ) : null}
       <label className="wide">

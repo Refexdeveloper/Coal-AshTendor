@@ -1046,9 +1046,37 @@ export async function submitForRelevance(actor: Actor, taskId: string, confirmed
   if (relevance) await notifyTasks(task.tenderId, [relevance], calendar);
 }
 
+/** Sales people belong on Sales input, never on the open Relevance review task. */
+async function stripSalesFromRelevance(task: { id: string; stage: string; status: string; assigneeIds: string; tenderId: string }, tender: { businessLine?: string | null; fields?: { fieldKey: string; extractedValue?: string; correctedValue?: string; correctedAt?: Date | string | null }[] }) {
+  if (task.stage !== "RELEVANCE" || !OPEN_TASK.includes(task.status)) return task;
+  const ids = parseIds(task.assigneeIds);
+  if (!ids.length) return task;
+  const people = await db.user.findMany({ where: { id: { in: ids } } });
+  const salesIds = new Set(people.filter((user: { role: string }) => user.role === "SALES").map((user: { id: string }) => user.id));
+  if (!salesIds.size) return task;
+  const kept = ids.filter((id) => !salesIds.has(id));
+  const reviewers = await ownersFor("RELEVANCE", tender, "REVIEWER");
+  const next = [...new Set([...kept, ...reviewers])];
+  if (!next.length) return task;
+  const assigneeIds = JSON.stringify(next);
+  if (assigneeIds === task.assigneeIds) return task;
+  await db.workflowTask.update({ where: { id: task.id }, data: { assigneeIds } });
+  return { ...task, assigneeIds };
+}
+
+/** Puts reviewers back on open Relevance steps that were wrongly given to Sales. */
+export async function repairRelevanceAssignees(tenderId: string) {
+  const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { fields: true } });
+  if (!tender) return;
+  const open = await db.workflowTask.findMany({ where: { tenderId, stage: "RELEVANCE", status: { in: [...OPEN_TASK] } } });
+  for (const task of open) await stripSalesFromRelevance(task, tender);
+}
+
 export async function decideRelevance(actor: Actor, taskId: string, decision: "APPROVED" | "REJECTED", comments: string, salesOwnerId = "") {
-  const task = await db.workflowTask.findUnique({ where: { id: taskId }, include: { tender: { include: { fields: true } } } });
-  if (!task || task.stage !== "RELEVANCE") throw new WorkflowError("Relevance task not found.");
+  const found = await db.workflowTask.findUnique({ where: { id: taskId }, include: { tender: { include: { fields: true } } } });
+  if (!found || found.stage !== "RELEVANCE") throw new WorkflowError("Relevance task not found.");
+  // If someone handed this step to Sales by mistake, put the reviewers back before deciding.
+  const task = { ...found, ...(await stripSalesFromRelevance(found, found.tender)) };
   await assertOpen(actor, task);
   if (decision === "REJECTED" && comments.trim().length < 3) throw new WorkflowError("Rejection comments are required.");
   const calendar = await getCalendar();
@@ -1225,7 +1253,13 @@ export async function completeCosting(
       : task.stage === "SALES_INPUT"
         ? { stage: "FINAL_COSTING", title: "Final costing", status: "FINAL_IN_PROGRESS", owners: await ownersFor("FINAL_COSTING", routing, "COSTING") }
         : { stage: "DEPT_APPROVAL", title: "Department head approval", status: "PENDING_DEPT", owners: await ownersFor("DEPT_APPROVAL", routing, "DEPT_HEAD") };
-  if (!nextStage.owners.length) throw new WorkflowError(`Nobody for ${nextStage.title.toLowerCase()} can sign in. Add them in Administration.`);
+  if (!nextStage.owners.length) {
+    throw new WorkflowError(
+      nextStage.stage === "SALES_INPUT"
+        ? "No Sales person is set for this tender. Approve relevance again with a Sales person, or assign Sales input to one person."
+        : `Nobody for ${nextStage.title.toLowerCase()} can sign in. Add them in Administration.`,
+    );
+  }
   const plan = await plannedDue(nextStage.stage, calendar);
   const created = await db.$transaction(async (tx) => {
     const document = sheet
@@ -1271,6 +1305,7 @@ export async function completeCosting(
       branch: "COSTING",
       stage: nextStage.stage,
       title: nextStage.title,
+      // Sales input is only the person chosen at relevance — never the whole Sales team.
       assigneeIds: nextStage.owners,
       ...plan,
     });
@@ -2116,6 +2151,13 @@ export async function assignTask(actor: Actor, taskId: string, userId: string, r
   if (!holder && !ASSIGN_ROLES.includes(actor.role)) throw new WorkflowError("You cannot assign this step.");
   const person = await db.user.findFirst({ where: { id: userId, active: true } });
   if (!person) throw new WorkflowError("Choose a person.");
+  // Sales is chosen on Relevance approve for the Sales input step — never put them on Relevance itself.
+  if (task.stage === "RELEVANCE" && person.role === "SALES") {
+    throw new WorkflowError("Sales people are not assigned to Relevance review. Approve the tender and choose them as the Sales person — they get the Sales input step only.");
+  }
+  if (task.stage === "SALES_INPUT") {
+    await db.tender.update({ where: { id: task.tenderId }, data: { salesOwnerId: person.id } });
+  }
   const assigneeIds = JSON.stringify([person.id]);
   const baseAt = new Date();
   await db.workflowTask.update({ where: { id: task.id }, data: { assigneeIds, comments: note, baseAt } });

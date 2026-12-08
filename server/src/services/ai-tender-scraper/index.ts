@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { db } from "../../db";
 import { mailNewSearchTenders, type FreshTender } from "../notify";
-import { parseKeywordHeadings, type KeywordHeading } from "../site-keywords";
+import type { KeywordHeading } from "../site-keywords";
 import { listingFingerprints } from "../listing-fingerprint";
 import { aiConfigured, classifyTitles, extractFromPage, type PageTender } from "./ai";
+import { AI_KEYWORD_HEADINGS, AI_WEBSITES } from "./sources";
 
 /**
  * AI tender scraper. Runs right after each website search pass and adds what the keywords missed to the same search
@@ -196,8 +197,9 @@ async function inBatches<T>(items: T[], size: number, work: (batch: T[]) => Prom
 }
 
 async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Promise<AiScrapeSummary> {
-  const portal = await db.portal.findFirst({ where: { accessMethod: "SITE_WATCH" } });
-  const headings = parseKeywordHeadings(String(portal?.keywords || ""));
+  // Only the AI search's own sheet data (data/keywords.xlsx → sources.ts): its headings, keywords and amounts.
+  const headings: KeywordHeading[] = AI_KEYWORD_HEADINGS.map((group) => ({ ...group, keywords: [...group.keywords] }));
+  const headingNames = headings.map((group) => group.heading);
   const keywords = headings.map((group) => `${group.heading} (>${group.minCrore} Cr): ${group.keywords.join(", ")}`).join("\n");
   const known = await knownKeys();
   const fresh: FreshTender[] = [];
@@ -270,13 +272,27 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
     }
   });
 
-  // 2. Every MANUAL website (~100+ of the ~147 master list): AI reads the tender page like Ai Tender Scraper.
-  const manual = (
-    (await db.watchSite.findMany({
-      where: { method: "MANUAL", ...(options?.onlySiteId ? { id: options.onlySiteId } : {}) },
-      orderBy: { host: "asc" },
-    })) as { id: string; host: string; name: string; url: string }[]
-  ).filter((site) => /^https?:\/\//.test(site.url));
+  // 2. The AI search's own website list (data/websites.xlsx → sources.ts). Sites the keyword search reads itself
+  // (NIC / plain lists) are left to it; every other site's page is read by the AI. A site new to the list is added to
+  // the Portals website list (checked by hand) so its results show there.
+  const watched = (await db.watchSite.findMany({})) as { id: string; host: string; name: string; url: string; method: string }[];
+  const byHost = new Map(watched.map((site) => [site.host.toLowerCase().replace(/^www\./, ""), site]));
+  const manual: { id: string; host: string; name: string; url: string }[] = [];
+  for (const website of AI_WEBSITES) {
+    const bare = website.host.replace(/^www\./, "");
+    let site = byHost.get(bare);
+    if (!site) {
+      const created = (await db.watchSite
+        .create({ data: { host: website.host, name: website.name, url: website.url, category: website.classification || "Other", method: "MANUAL", note: "From the AI search website list.", enabled: false } })
+        .catch(() => null)) as typeof site | null;
+      if (!created) continue;
+      site = created;
+      byHost.set(bare, created);
+    }
+    if (site.method !== "MANUAL") continue;
+    if (options?.onlySiteId && site.id !== options.onlySiteId) continue;
+    manual.push({ id: site.id, host: site.host, name: website.name || site.name, url: website.url });
+  }
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   let manualDone = 0;
   console.log(`[ai-tender-scraper] MANUAL pages to read: ${manual.length}`);
@@ -313,7 +329,7 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
       let found: PageTender[] = [];
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         try {
-          found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today);
+          found = await extractFromPage(keywords, site.name.split(" / ")[0], site.url, text, today, headingNames);
           break;
         } catch (error) {
           siteError = error instanceof Error ? error.message : String(error);
@@ -352,7 +368,9 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
           (typeof tender.amountInr === "number" && tender.amountInr > 0 ? tender.amountInr : null) ??
           findAmountINR(`${tender.title} ${tender.refNo} ${tender.reason}`) ??
           findAmountINR(text);
-        const minimum = minRupeesFor(headings, tender.title, tender.line);
+        // The minimum of the heading the AI matched (the sheet's amount column), else from the title's keywords.
+        const matchedHeading = headings.find((group) => group.heading === tender.heading);
+        const minimum = matchedHeading ? matchedHeading.minCrore * 1e7 : minRupeesFor(headings, tender.title, tender.line);
         const below = minimum > 0 && amount !== null && amount <= minimum;
         const excludeNote = below ? `Tender value ${croreLabel(amount!)} is not above the ${croreLabel(minimum)} the sheet asks for.` : "";
         if (below) summary.pagesExcluded += 1;
@@ -368,7 +386,7 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
               link: /^https?:/.test(link) ? link.slice(0, 1000) : "",
               publishedAt: dateOf(tender.published, false),
               closingAt,
-              keyword: keywordOf(tender.reason),
+              keyword: keywordOf(`${tender.heading}: ${tender.reason}`),
               sentLine: tender.line,
               status: below ? "EXCLUDED" : "NEW",
               error: excludeNote,
@@ -396,7 +414,7 @@ async function scrape(unmatched: UnmatchedRow[], options?: AiScrapeOptions): Pro
           number: tender.refNo,
           title: tender.title,
           organisation: site.host,
-          keyword: keywordOf(tender.reason),
+          keyword: keywordOf(`${tender.heading}: ${tender.reason}`),
           closes: when(closingAt),
         });
       }

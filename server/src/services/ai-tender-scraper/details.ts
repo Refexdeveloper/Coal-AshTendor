@@ -1,5 +1,4 @@
-import { db } from "../../db";
-import { parseKeywordHeadings } from "../site-keywords";
+import { AI_KEYWORD_HEADINGS } from "./sources";
 import { aiConfigured, readTenderDetails } from "./ai";
 import { htmlToText } from "./index";
 
@@ -56,10 +55,7 @@ function fileLinks(html: string, base: string) {
 }
 
 async function keywords() {
-  const portal = await db.portal.findFirst({ where: { accessMethod: "SITE_WATCH" } });
-  return parseKeywordHeadings(String(portal?.keywords || ""))
-    .map((group) => `${group.heading}: ${group.keywords.join(", ")}`)
-    .join("\n");
+  return AI_KEYWORD_HEADINGS.map((group) => `${group.heading} (>${group.minCrore} Cr): ${group.keywords.join(", ")}`).join("\n");
 }
 
 export async function pageTenderDetails(row: Row, site: { url: string }): Promise<PageDetails> {

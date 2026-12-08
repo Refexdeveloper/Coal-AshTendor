@@ -231,7 +231,12 @@ export function stagesFor(t: TrackInput, crew: Crew, timeZone = "Asia/Kolkata", 
         subs: subStepsFor(
           [
             { title: "Draft costing", stages: ["DRAFT_COSTING"], planned: crew.planned("DRAFT_COSTING") },
-            { title: "Sales input", stages: ["SALES_INPUT"], planned: crew.planned("SALES_INPUT") },
+            {
+              title: "Sales input",
+              stages: ["SALES_INPUT"],
+              // One person, chosen when relevance is approved — not the whole state sales list.
+              planned: crew.planned("SALES_INPUT") || "Chosen at relevance review",
+            },
             { title: "Final costing", stages: ["FINAL_COSTING"], planned: crew.planned("FINAL_COSTING") },
             { title: "Department Head approval", stages: ["DEPT_APPROVAL"], planned: crew.planned("DEPT_APPROVAL"), approval: true },
           ],

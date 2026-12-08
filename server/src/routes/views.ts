@@ -530,6 +530,8 @@ views.get("/tenders/:id", async (req, res) => {
   const actor = req.actor!;
   await kickAutomation();
   await releaseStuckOcr(req.params.id, actor).catch(() => undefined);
+  const { repairRelevanceAssignees } = await import("../services/domain");
+  await repairRelevanceAssignees(req.params.id).catch(() => undefined);
   const tender = await db.tender.findUnique({
     where: { id: req.params.id },
     include: {

@@ -69,7 +69,7 @@ export async function classifyTitles(keywords: string, titles: { title: string; 
   const list = titles.map((item, index) => `${index}. ${item.title}${item.organisation ? ` — ${item.organisation}` : ""}`).join("\n");
   const parsed = await ask<{ relevant: TitleVerdict[] }>(
     keywords,
-    `Numbered tender titles (title — organisation). List only the numbers that are coal or ash work as described, with Coal or Ash and a reason of at most 8 words. Leave every other number out.\n\n${list}`,
+    `Numbered tender titles (title — organisation). List only the numbers whose work matches one of the team's keyword headings, with Coal or Ash and a reason of at most 8 words. Leave every other number out.\n\n${list}`,
     "coal_ash_titles",
     {
       type: "object",
@@ -102,17 +102,21 @@ export type PageTender = {
   published: string;
   link: string;
   line: "Coal" | "Ash";
+  /** The keyword heading of the sheet this tender's work falls under (decides the minimum amount). */
+  heading: string;
   reason: string;
   /** Estimated tender value in INR when the page states one; null when not given. */
   amountInr: number | null;
 };
 
 /** Open coal / ash tenders written on a company's tender page (its visible text and links). */
-export async function extractFromPage(keywords: string, site: string, url: string, pageText: string, today: string): Promise<PageTender[]> {
+export async function extractFromPage(keywords: string, site: string, url: string, pageText: string, today: string, headings: string[] = []): Promise<PageTender[]> {
   const parsed = await ask<{ tenders: PageTender[] }>(
     keywords,
     `Today is ${today}. Below is the text of ${site}'s tender page (${url}); links are written as [text](address).
-List the tenders on it that are coal or ash work as described AND still open (closing date today or later). Copy the
+List the tenders on it whose work matches one of the team's keyword headings AND that are still open (closing date
+today or later); heading: the keyword heading it matches, exactly as named. Anything that fits no heading is left out.
+Copy the
 title and reference number as written. Dates as YYYY-MM-DD (empty string when the page gives none). Link exactly as
 given on the page, or empty. amountInr: the estimated tender / contract value in Indian rupees as a number when the
 page states it (convert crore/lakh to rupees); null when the amount is not given. Leave out closed tenders, results,
@@ -133,7 +137,7 @@ ${pageText}
           items: {
             type: "object",
             additionalProperties: false,
-            required: ["title", "refNo", "closing", "published", "link", "line", "reason", "amountInr"],
+            required: ["title", "refNo", "closing", "published", "link", "line", "heading", "reason", "amountInr"],
             properties: {
               title: { type: "string" },
               refNo: { type: "string" },
@@ -141,6 +145,7 @@ ${pageText}
               published: { type: "string" },
               link: { type: "string" },
               line: { type: "string", enum: ["Coal", "Ash"] },
+              heading: headings.length ? { type: "string", enum: headings } : { type: "string" },
               reason: { type: "string" },
               amountInr: { type: ["number", "null"] },
             },
