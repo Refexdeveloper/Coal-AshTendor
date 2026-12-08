@@ -12,6 +12,7 @@ import { refexOneLoginUrl, refexOneReady, safeNext, serviceProviderMetadata, sso
 import { actionRoutes } from "./routes/actions";
 import { files } from "./routes/files";
 import { openapi } from "./routes/openapi";
+import { costingAdminRoutes } from "./routes/costing-admin";
 import { views } from "./routes/views";
 
 export function createApp() {
@@ -68,6 +69,8 @@ export function createApp() {
   });
   app.use("/api", files);
   app.use("/api/actions", requireActor, actionRoutes);
+  // Additive costing-sheet admin (new tables only).
+  app.use("/api/costing-admin", requireActor, costingAdminRoutes);
   app.use("/api", requireActor, views);
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

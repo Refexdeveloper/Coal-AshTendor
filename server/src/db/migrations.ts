@@ -319,6 +319,49 @@ const ADDED_TABLES: string[] = [
   KEY \`BondDocument_bondKey_idx\` (\`bondKey\`),
   KEY \`BondDocument_sha256_idx\` (\`sha256\`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+  // Costing sheet admin (additive). Does not alter Tender / CostingRecord / EmdRecord.
+  `CREATE TABLE IF NOT EXISTS \`CostingFormula\` (
+  \`id\` VARCHAR(191) NOT NULL,
+  \`code\` VARCHAR(64) NOT NULL,
+  \`name\` VARCHAR(191) NOT NULL,
+  \`expression\` TEXT NOT NULL,
+  \`description\` TEXT NOT NULL DEFAULT (''),
+  \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (\`id\`),
+  UNIQUE KEY \`CostingFormula_code_key\` (\`code\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+  `CREATE TABLE IF NOT EXISTS \`CostingSheetDef\` (
+  \`id\` VARCHAR(191) NOT NULL,
+  \`tenderType\` VARCHAR(32) NOT NULL,
+  \`sheetKey\` VARCHAR(64) NOT NULL,
+  \`title\` VARCHAR(191) NOT NULL,
+  \`sortOrder\` INT NOT NULL DEFAULT 0,
+  \`active\` BOOLEAN NOT NULL DEFAULT true,
+  \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (\`id\`),
+  UNIQUE KEY \`CostingSheetDef_type_sheet_key\` (\`tenderType\`, \`sheetKey\`),
+  KEY \`CostingSheetDef_tenderType_idx\` (\`tenderType\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
+  `CREATE TABLE IF NOT EXISTS \`CostingFieldDef\` (
+  \`id\` VARCHAR(191) NOT NULL,
+  \`sheetId\` VARCHAR(191) NOT NULL,
+  \`fieldKey\` VARCHAR(64) NOT NULL,
+  \`label\` VARCHAR(191) NOT NULL,
+  \`description\` TEXT NOT NULL DEFAULT (''),
+  \`dataType\` VARCHAR(32) NOT NULL DEFAULT 'text',
+  \`editable\` BOOLEAN NOT NULL DEFAULT true,
+  \`formulaId\` VARCHAR(191) NULL,
+  \`sortOrder\` INT NOT NULL DEFAULT 0,
+  \`active\` BOOLEAN NOT NULL DEFAULT true,
+  \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  \`updatedAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (\`id\`),
+  UNIQUE KEY \`CostingFieldDef_sheet_field_key\` (\`sheetId\`, \`fieldKey\`),
+  KEY \`CostingFieldDef_sheetId_idx\` (\`sheetId\`),
+  KEY \`CostingFieldDef_formulaId_idx\` (\`formulaId\`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;`,
 ];
 
 const ADDED_INDEXES: [string, string, string][] = [["NotificationLog", "NotificationLog_createdAt_idx", "(`createdAt`)"]];

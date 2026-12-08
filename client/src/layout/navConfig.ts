@@ -5,7 +5,7 @@ const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/reports", "/p
 /** Sales Team: pipeline, worklist, register, notifications only. */
 const SALES_MENU = CEO_MENU.filter((href) => !SALES_HIDDEN.includes(href));
 /** Extra menus only the administrator login sees. */
-const ADMIN_MENU = ["/email-logs", "/whatsapp-logs", "/admin"];
+const ADMIN_MENU = ["/email-logs", "/whatsapp-logs", "/admin", "/admin/costing"];
 
 export const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/", label: "Pipeline", icon: "grid" },
@@ -20,6 +20,7 @@ export const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/email-logs", label: "Email log", icon: "mail" },
   { href: "/whatsapp-logs", label: "WhatsApp log", icon: "chat" },
   { href: "/admin", label: "Administration", icon: "gear" },
+  { href: "/admin/costing", label: "Costing sheets", icon: "chart" },
 ];
 
 export function navFor(role: string) {
@@ -41,6 +42,7 @@ export function navTitle(pathname: string) {
   if (pathname.startsWith("/tenders/") && pathname !== "/tenders/new") return "Tender record";
   if (pathname.startsWith("/guarantees/")) return "Bank guarantee";
   if (pathname.startsWith("/bonds/")) return "Surety bond";
+  if (pathname.startsWith("/admin/costing")) return "Costing sheets";
   const match = NAV.find((item) => (item.href === "/" ? pathname === "/" : pathname.startsWith(item.href)));
   return match?.label ?? "Coal & Ash";
 }

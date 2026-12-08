@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { ROLES } from "@client/lib/labels";
 import { ApiError, apiGet, apiPost, postAction, useApi } from "@client/api/client";
 import { useActor } from "@client/api/session";
@@ -81,6 +82,16 @@ export default function AdminPage() {
       </header>
       {query.notice ? <p className="banner good">{query.notice}</p> : null}
       {query.error ? <p className="banner bad">{query.error}</p> : null}
+      <section className="panel">
+        <h2>Costing sheets</h2>
+        <p>
+          Tender-type sheet layout, editable flags, free-text field notes, row order, and a separate formulas catalogue. Uses new tables only (
+          <code>CostingFormula</code>, <code>CostingSheetDef</code>, <code>CostingFieldDef</code>) — existing tender / EMD / costing record APIs are unchanged.
+        </p>
+        <Link className="btn" to="/admin/costing">
+          Open costing sheet admin
+        </Link>
+      </section>
       <TodayReportPanel />
       <section className="panel">
         <h2>Still to confirm</h2>

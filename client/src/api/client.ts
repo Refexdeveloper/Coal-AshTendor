@@ -67,6 +67,18 @@ export async function apiPost<T>(path: string, body?: FormData): Promise<T> {
   return parse<T>(await fetch(apiUrl(path), { method: "POST", credentials: "include", body }));
 }
 
+/** JSON body for additive APIs (e.g. costing-admin). */
+export async function apiJson<T>(path: string, method: "POST" | "PATCH" | "PUT", body?: unknown): Promise<T> {
+  return parse<T>(
+    await fetch(apiUrl(path), {
+      method,
+      credentials: "include",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+}
+
 /** Loaders currently on screen. After any change, every one of them fetches again (like revalidating the page). */
 const loaders = new Set<() => Promise<void>>();
 
