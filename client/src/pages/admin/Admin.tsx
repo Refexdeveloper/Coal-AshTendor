@@ -82,15 +82,19 @@ export default function AdminPage() {
       </header>
       {query.notice ? <p className="banner good">{query.notice}</p> : null}
       {query.error ? <p className="banner bad">{query.error}</p> : null}
-      <section className="panel">
+      <section className="panel" style={{ border: "2px solid #C2410C", background: "#FFF7ED" }}>
         <h2>Costing sheets</h2>
         <p>
-          Tender-type sheet layout, editable flags, free-text field notes, row order, and a separate formulas catalogue. Uses new tables only (
-          <code>CostingFormula</code>, <code>CostingSheetDef</code>, <code>CostingFieldDef</code>) — existing tender / EMD / costing record APIs are unchanged.
+          Configure SIPAT sheets by tender type (Disposal / Rate Contract): editable flags, free-text field notes, row order, and a separate Formulas tab.
         </p>
-        <Link className="btn" to="/admin/costing">
-          Open costing sheet admin
-        </Link>
+        <div className="actions" style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          <Link className="btn" to="/admin/costing">
+            Open costing sheet admin →
+          </Link>
+          <a className="btn secondary" href="/admin/costing">
+            Direct link: /admin/costing
+          </a>
+        </div>
       </section>
       <TodayReportPanel />
       <section className="panel">

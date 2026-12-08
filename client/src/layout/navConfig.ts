@@ -20,7 +20,7 @@ export const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/email-logs", label: "Email log", icon: "mail" },
   { href: "/whatsapp-logs", label: "WhatsApp log", icon: "chat" },
   { href: "/admin", label: "Administration", icon: "gear" },
-  { href: "/admin/costing", label: "Costing sheets", icon: "chart" },
+  { href: "/admin/costing", label: "Costing sheets", icon: "list" },
 ];
 
 export function navFor(role: string) {
