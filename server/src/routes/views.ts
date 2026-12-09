@@ -268,12 +268,26 @@ views.get("/gem-results/stream", async (req, res) => {
   });
 });
 
+// Administrator: GeM results of every tender that carries a GeM bid number, from stored checks (GeM is not asked here).
+views.get("/gem-results", async (req, res) => {
+  if (req.actor?.role !== "ADMIN") {
+    res.status(403).json({ error: "GeM results are limited to the system administrator." });
+    return;
+  }
+  const { gemResultRows, gemWatchState } = await import("../services/gem-result-watch");
+  res.json({ rows: await gemResultRows(), watch: gemWatchState() });
+});
+
 // When the automatic GeM result check last ran; POST runs one now (it also runs every 15 minutes on its own).
 views.get("/gem-results/watch", async (_req, res) => {
   const { gemWatchState } = await import("../services/gem-result-watch");
   res.json(gemWatchState());
 });
-views.post("/gem-results/watch", async (_req, res) => {
+views.post("/gem-results/watch", async (req, res) => {
+  if (req.actor?.role !== "ADMIN") {
+    res.status(403).json({ error: "Only the system administrator can run the GeM check." });
+    return;
+  }
   const { checkGemResults } = await import("../services/gem-result-watch");
   res.json(await checkGemResults());
 });

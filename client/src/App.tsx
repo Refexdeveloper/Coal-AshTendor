@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AdminPage from "@client/pages/admin/Admin";
 import CostingAdminPage from "@client/pages/admin/CostingAdmin";
+import GemResultsAdminPage from "@client/pages/admin/GemResultsAdmin";
 import LoginPage, { AdminLoginPage } from "@client/pages/Login";
 import AppLayout from "@client/layout/AppLayout";
 import { canSeeBondBoards, canSeeSalesExtras } from "@client/layout/navConfig";
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="portals" element={<RoleGate allow={canSeeSalesExtras}><PortalsPage /></RoleGate>} />
         <Route path="admin" element={<AdminPage />} />
         <Route path="admin/costing" element={<CostingAdminPage />} />
+        <Route path="admin/gem-results" element={<GemResultsAdminPage />} />
         <Route path="*" element={<p className="panel">That page does not exist.</p>} />
       </Route>
       </Routes>

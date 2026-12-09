@@ -272,6 +272,16 @@ async function keepLiveResult(live: GemResult) {
   await db.gemResultSave.upsert({ where: { bidNumber: live.bidNumber }, create: { bidNumber: live.bidNumber, ...data }, update: data });
 }
 
+/** What is known about a bid without asking GeM: the last check this server made, else what was stored. */
+export async function knownResult(number: string): Promise<GemResult | null> {
+  const bidNumber = number.toUpperCase();
+  const saved = await savedResult(bidNumber);
+  const kept = cache.get(bidNumber);
+  if (!kept) return saved;
+  if (saved?.published && !kept.published) return saved;
+  return kept;
+}
+
 /** A result page someone saved from GeM (the HTML of bidplus.gem.gov.in/bidding/bid/getBidResultView/…), kept for the bid. */
 export async function saveResultPage(number: string, html: string, savedByName: string): Promise<GemResult> {
   const bidNumber = number.toUpperCase();

@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { db } from "../db";
-import { gemNumberOf, gemResultForNumber, savedResult, type GemResult } from "./gem-result";
+import { GEM_NUMBER, gemNumberOf, gemResultForNumber, knownResult, savedResult, type GemResult } from "./gem-result";
 
 /**
  * Every 15 minutes, checks GeM for the results of tenders in the pipeline whose bid deadline has passed, and tells
@@ -92,4 +92,89 @@ export function startGemResultWatch() {
   const run = () => void checkGemResults().catch((error) => console.error("[gem-results] Check failed", error));
   setTimeout(run, 60 * 1000).unref();
   setInterval(run, EVERY_MS).unref();
+}
+
+export type GemResultRow = {
+  tenderId: string;
+  recordId: string;
+  projectName: string;
+  clientName: string;
+  overallStatus: string;
+  bidSubmissionEnd: string | null;
+  bidNumber: string;
+  status: string;
+  published: boolean;
+  stage: "none" | "technical" | "financial";
+  blocked: boolean;
+  source: string;
+  checkedAt: string;
+  sellers: number;
+  qualified: number;
+  l1: string;
+};
+
+const tablesIn = (result: GemResult, pattern: RegExp) =>
+  result.pages.flatMap((page) => page.sections.filter((section) => pattern.test(section.title)).flatMap((section) => section.tables.filter((table) => table.rows.length)));
+
+/** The L1 seller and price of a financial table, when GeM printed one. */
+function l1Of(result: GemResult) {
+  for (const table of tablesIn(result, /financial/i)) {
+    const rankCol = table.columns.findIndex((column) => /rank/i.test(column));
+    const row = rankCol >= 0 ? table.rows.find((cells) => /^l1$/i.test(cells[rankCol] ?? "")) : table.rows[0];
+    if (!row) continue;
+    const seller = row.find((cell, index) => index !== rankCol && /[a-z]{3}/i.test(cell) && !cell.startsWith("₹")) ?? "";
+    const price = row.find((cell) => cell.startsWith("₹")) ?? "";
+    return [seller, price].filter(Boolean).join(" · ");
+  }
+  return "";
+}
+
+/** Every tender in the pipeline that carries a GeM bid number, with what is known of its GeM results (GeM is not asked). */
+export async function gemResultRows(): Promise<GemResultRow[]> {
+  const tenders = (await db.$queryRaw`SELECT id, recordId, projectName, clientName, overallStatus, bidSubmissionEnd FROM \`Tender\` ORDER BY bidSubmissionEnd DESC`) as {
+    id: string;
+    recordId: string;
+    projectName: string;
+    clientName: string;
+    overallStatus: string;
+    bidSubmissionEnd: Date | null;
+  }[];
+  const gemTenders = new Set<string>();
+  for (const row of (await db.$queryRaw`SELECT DISTINCT tenderId FROM \`GemBid\` WHERE tenderId <> ''`) as { tenderId: string }[]) gemTenders.add(row.tenderId);
+  for (const row of (await db.$queryRaw`SELECT DISTINCT tenderId FROM \`TenderField\` WHERE UPPER(CONCAT(COALESCE(correctedValue, ''), ' ', COALESCE(extractedValue, ''))) LIKE '%GEM/%'`) as {
+    tenderId: string;
+  }[])
+    gemTenders.add(row.tenderId);
+  const rows: GemResultRow[] = [];
+  for (const tender of tenders) {
+    if (!gemTenders.has(tender.id) && !GEM_NUMBER.test(tender.projectName ?? "")) continue;
+    const bidNumber = await gemNumberOf(tender.id).catch(() => "");
+    if (!bidNumber) continue;
+    const result = await knownResult(bidNumber).catch(() => null);
+    const technical = result ? tablesIn(result, /technical/i) : [];
+    const financial = result ? tablesIn(result, /financial/i) : [];
+    const statusCol = (columns: string[]) => columns.findIndex((column) => /^status$/i.test(column));
+    rows.push({
+      tenderId: tender.id,
+      recordId: tender.recordId,
+      projectName: tender.projectName,
+      clientName: tender.clientName,
+      overallStatus: tender.overallStatus,
+      bidSubmissionEnd: tender.bidSubmissionEnd ? new Date(tender.bidSubmissionEnd).toISOString() : null,
+      bidNumber,
+      status: result?.status || "Not checked yet",
+      published: Boolean(result?.published),
+      stage: financial.length ? "financial" : technical.length ? "technical" : "none",
+      blocked: Boolean(result?.blocked),
+      source: result?.source ?? "",
+      checkedAt: result?.checkedAt ?? "",
+      sellers: technical.reduce((sum, table) => sum + table.rows.length, 0),
+      qualified: technical.reduce((sum, table) => {
+        const col = statusCol(table.columns);
+        return sum + (col < 0 ? 0 : table.rows.filter((row) => /qualified$/i.test(row[col] ?? "") && !/not qualified|disqualified/i.test(row[col] ?? "")).length);
+      }, 0),
+      l1: result ? l1Of(result) : "",
+    });
+  }
+  return rows;
 }
