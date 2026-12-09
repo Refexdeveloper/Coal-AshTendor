@@ -47,6 +47,8 @@ async function main() {
       setInterval(() => void maybeScheduledSync(), 15 * 60 * 1000).unref();
     }
     startDailyReportSchedule();
+    // GeM bid results for tenders past their deadline, checked every 15 minutes; open tender pages update live.
+    void import("./services/gem-result-watch").then(({ startGemResultWatch }) => startGemResultWatch());
     // Tenders listed by number in code (listed-tenders.ts) go into the search results; reads GeM and the portals in the background.
     void import("./services/listed-tenders").then(({ addListedTenders }) => addListedTenders()).catch((error) => console.error("[tenders] Listed tenders were not added:", error));
   });

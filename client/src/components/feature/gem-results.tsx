@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiGet, apiPost } from "@client/api/client";
+import { apiGet, apiPost, apiUrl } from "@client/api/client";
 
 type GemTable = { title: string; columns: string[]; rows: string[][] };
 type GemSection = { title: string; fields: { label: string; value: string }[]; tables: GemTable[] };
@@ -129,8 +129,8 @@ function SavePage({ path, onSaved }: { path: string; onSaved: (data: GemResult) 
 export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = false }: { tenderId?: string; gemBidId?: string; onSummary?: (summary: GemSummary) => void; onlyPublished?: boolean }) {
   const [state, setState] = useState<{ loading: boolean; data?: GemResult | null; error?: string }>({ loading: true });
   const base = gemBidId ? `/gem-bids/${gemBidId}/result` : `/tenders/${tenderId}/gem-result`;
-  const load = (refresh = false) => {
-    setState((current) => ({ ...current, loading: true, error: undefined }));
+  const load = (refresh = false, quiet = false) => {
+    if (!quiet) setState((current) => ({ ...current, loading: true, error: undefined }));
     apiGet<GemResult | null>(`${base}${refresh ? "?refresh=1" : ""}`)
       .then((data) => {
         setState({ loading: false, data });
@@ -142,6 +142,23 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
       });
   };
   useEffect(() => load(), [tenderId, gemBidId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The server checks GeM every 15 minutes and pushes here when this tender's results change.
+  const bidNumber = state.data?.bidNumber;
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const stream = new EventSource(apiUrl("/gem-results/stream"), { withCredentials: true });
+    const onResult = (message: MessageEvent<string>) => {
+      try {
+        const event = JSON.parse(message.data) as { tenderId: string; bidNumber: string };
+        if ((tenderId && event.tenderId === tenderId) || (bidNumber && event.bidNumber === bidNumber)) load(false, true);
+      } catch {
+        /* not ours */
+      }
+    };
+    stream.addEventListener("result", onResult as EventListener);
+    return () => stream.close();
+  }, [tenderId, gemBidId, bidNumber]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data = state.data;
   const summary = data ? summariseGem(data) : null;
@@ -170,6 +187,7 @@ export function GemResults({ tenderId, gemBidId, onSummary, onlyPublished = fals
             {data?.bidNumber ?? "Looking up the GeM bid…"}
             {checked ? ` · ${data?.source === "saved" ? "saved from GeM" : "checked"} ${checked.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
             {data?.source === "saved" && data.savedBy ? ` by ${data.savedBy}` : ""}
+            {" · GeM is checked automatically every 15 minutes"}
           </span>
         </div>
         <div className="gem-res-actions">

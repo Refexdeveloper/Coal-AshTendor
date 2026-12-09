@@ -215,11 +215,13 @@ function stageOf(pages: GemResultPage[]) {
   return "Bids opened, evaluation in progress";
 }
 
-async function savedResult(bidNumber: string): Promise<GemResult | null> {
+export async function savedResult(bidNumber: string): Promise<GemResult | null> {
   const row = await db.gemResultSave.findUnique({ where: { bidNumber } }).catch(() => null);
   if (!row) return null;
   try {
-    return { ...(JSON.parse(String(row.result)) as GemResult), source: "saved", savedBy: String(row.savedByName ?? "") };
+    const kept = JSON.parse(String(row.result)) as GemResult;
+    // Results the automatic check read from GeM are stored too, so they stay after a restart or while GeM blocks us.
+    return kept.source === "gem" ? kept : { ...kept, source: "saved", savedBy: String(row.savedByName ?? "") };
   } catch {
     return null;
   }
@@ -257,7 +259,17 @@ export async function gemResultForNumber(number: string, refresh = false): Promi
   }
   if (saved?.published && !live.published) return saved;
   cache.set(bidNumber, live);
+  if (live.published) await keepLiveResult(live).catch((error) => console.warn("GeM result not stored", bidNumber, error));
   return live;
+}
+
+/** Keep a result GeM published, unless a newer stage was already kept (or uploaded by hand). */
+async function keepLiveResult(live: GemResult) {
+  const before = await savedResult(live.bidNumber);
+  const rank = (status = "") => (/financial/i.test(status) ? 2 : /technical/i.test(status) ? 1 : 0);
+  if (before && rank(before.status) > rank(live.status)) return;
+  const data = { result: JSON.stringify({ ...live, source: "gem" }), savedByName: "Automatic GeM check", savedAt: new Date() };
+  await db.gemResultSave.upsert({ where: { bidNumber: live.bidNumber }, create: { bidNumber: live.bidNumber, ...data }, update: data });
 }
 
 /** A result page someone saved from GeM (the HTML of bidplus.gem.gov.in/bidding/bid/getBidResultView/…), kept for the bid. */

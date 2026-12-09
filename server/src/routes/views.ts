@@ -252,6 +252,32 @@ views.get("/tenders/:id/gem-result", async (req, res) => {
   }
 });
 
+// Live GeM result updates for open tender pages (Server-Sent Events). The 15-minute GeM check pushes here when a
+// tender's results change; the page then reloads its GeM results.
+views.get("/gem-results/stream", async (req, res) => {
+  const { gemResultEvents } = await import("../services/gem-result-watch");
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  res.write("retry: 15000\n\n");
+  const send = (event: unknown) => res.write(`event: result\ndata: ${JSON.stringify(event)}\n\n`);
+  const ping = setInterval(() => res.write(": ping\n\n"), 25000);
+  gemResultEvents.on("result", send);
+  req.on("close", () => {
+    clearInterval(ping);
+    gemResultEvents.off("result", send);
+  });
+});
+
+// When the automatic GeM result check last ran; POST runs one now (it also runs every 15 minutes on its own).
+views.get("/gem-results/watch", async (_req, res) => {
+  const { gemWatchState } = await import("../services/gem-result-watch");
+  res.json(gemWatchState());
+});
+views.post("/gem-results/watch", async (_req, res) => {
+  const { checkGemResults } = await import("../services/gem-result-watch");
+  res.json(await checkGemResults());
+});
+
 views.get("/gem-bids/:id/result", async (req, res) => {
   const { gemResultForNumber } = await import("../services/gem-result");
   const bid = await db.gemBid.findUnique({ where: { id: req.params.id } });
