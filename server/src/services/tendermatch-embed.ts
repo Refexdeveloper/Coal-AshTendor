@@ -46,6 +46,16 @@ export function loadTendermatch(): TmModule | null {
     if (!process.env.TENDERMATCH_ROOT && (process.env.K_SERVICE || process.env.INSTANCE_CONNECTION_NAME || process.env.STORAGE_BACKEND === "gcs")) {
       process.env.TENDERMATCH_ROOT = path.join(require("os").tmpdir(), "coal-ash-tendermatch");
     }
+    // Reuse the Coal & Ash OpenAI key when Cloud Run has no OPENAI_API_KEY secret.
+    if (!process.env.OPENAI_API_KEY) {
+      try {
+        const { openAiApiKey } = require("./ai-tender-scraper/ai") as { openAiApiKey: () => string };
+        const key = openAiApiKey?.();
+        if (key) process.env.OPENAI_API_KEY = key;
+      } catch {
+        /* key file unavailable — scrape will ask for OPENAI_API_KEY */
+      }
+    }
     const requireFrom = createRequire(path.join(dir, "server.js"));
     tm = requireFrom("./server.js") as TmModule;
     if (!started) {

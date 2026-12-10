@@ -12,6 +12,11 @@ import OpenAI from "openai";
 const OPENAI_API_KEY =
   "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";
 
+/** Same key the AI tender dashboard (TenderMatch) uses when OPENAI_API_KEY is not set in the environment. */
+export function openAiApiKey() {
+  return OPENAI_API_KEY;
+}
+
 export const AI_MODEL = "gpt-4o-mini";
 
 let client: OpenAI | null = null;

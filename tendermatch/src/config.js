@@ -13,7 +13,10 @@ module.exports = {
   keywordsFile: process.env.KEYWORDS_FILE || path.join(paths.inputDir(), "keywords.xlsx"),
   outputDir: process.env.TENDERMATCH_OUTPUT_DIR || paths.outputDir(),
 
-  openaiKey: process.env.OPENAI_API_KEY,
+  // Read at use-time so Coal & Ash can set OPENAI_API_KEY before the first scrape.
+  get openaiKey() {
+    return process.env.OPENAI_API_KEY || "";
+  },
   model: process.env.OPENAI_MODEL || "gpt-4o-mini",
 
   // Government portals first. Add "Private" here (or via --class) to include private companies.

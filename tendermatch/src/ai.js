@@ -1,12 +1,18 @@
 const OpenAI = require("openai");
 const cfg = require("./config");
 
-const client = new OpenAI({ apiKey: cfg.openaiKey });
+let client = null;
+function getClient() {
+  if (!cfg.openaiKey) {
+    throw new Error("OPENAI_API_KEY is missing. Set it on the server or in tendermatch/.env.");
+  }
+  return (client ??= new OpenAI({ apiKey: cfg.openaiKey }));
+}
 
 async function askJSON(system, user) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const r = await client.chat.completions.create({
+      const r = await getClient().chat.completions.create({
         model: cfg.model,
         temperature: 0,
         response_format: { type: "json_object" },
