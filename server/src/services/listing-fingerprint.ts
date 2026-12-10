@@ -13,7 +13,8 @@ export const normText = (value: string) => value.toLowerCase().replace(/\s+/g, "
 export function listingFingerprints(title: string, refNo = "", portalId = ""): string[] {
   const keys: string[] = [];
   const blob = `${title} ${refNo} ${portalId}`;
-  const gem = blob.toLowerCase().match(/gem\/\d{4}\/b\/\d+/);
+  // GeM bids and reverse auctions: GEM/2026/B/… and GEM/2026/R/…
+  const gem = blob.toLowerCase().match(/gem\/\d{4}\/[a-z]\/\d+/);
   if (gem) keys.push(`gem:${gem[0]}`);
   const id = normId(portalId);
   if (id.length >= 6) keys.push(`id:${id}`);

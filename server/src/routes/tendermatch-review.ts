@@ -5,6 +5,7 @@ import { db } from "../db";
 import { repoRoot } from "../utils/root";
 import { tenderMatchTendersList } from "../services/tendermatch-embed";
 import { IGNORE_REASONS } from "../services/actions";
+import { listingFingerprints, normId, normText } from "../services/listing-fingerprint";
 
 /**
  * Portal review for TenderMatch's "Matching tenders": each TenderMatch tender a person opens becomes a row of the
@@ -102,30 +103,63 @@ type Review = {
   bidNumber: string;
 };
 type Decided = { id: string; status: string; tenderId: string; error: string; ignoreReason: string; ignoreComment: string | null; ignoredByName: string; ignoredAt: Date | null };
-type SiteRow = Decided & { tenderKey: string; siteId: string; portalTenderId: string; refNo: string };
-type GemRow = Decided & { bidNumber: string };
+type SiteRow = Decided & { tenderKey: string; siteId: string; portalTenderId: string; refNo: string; title: string; organisation: string };
+type GemRow = Decided & { bidNumber: string; title: string };
+
+/** Fingerprints used to recognise a TenderMatch row that was already ignored or imported in the portal. */
+function fingerprintsOf(title: string, refNo: string, portalId: string, organisation = "") {
+  const keys = listingFingerprints(title, refNo, portalId);
+  const id = normId(portalId);
+  if (id.length >= 5) keys.push(`id:${id}`);
+  const ref = normId(refNo);
+  if (ref.length >= 5) keys.push(`ref:${ref}`);
+  const t = normText(title);
+  if (t) {
+    keys.push(`title:${t}`);
+    const org = normText(organisation);
+    if (org) keys.push(`title:${t}|${org}`);
+  }
+  return [...new Set(keys.filter(Boolean))];
+}
+
+function rememberDecided<T extends Decided>(map: Map<string, T>, keys: string[], row: T) {
+  if (row.status !== "IGNORED" && row.status !== "IMPORTED") return;
+  for (const key of keys) {
+    const cur = map.get(key);
+    if (!cur || (cur.status !== "IMPORTED" && row.status === "IMPORTED")) map.set(key, row);
+  }
+}
 
 async function portalIndex() {
   const decided = { id: true, status: true, tenderId: true, error: true, ignoreReason: true, ignoreComment: true, ignoredByName: true, ignoredAt: true };
   const [siteRaw, bidRaw, tenderRaw] = await Promise.all([
-    db.siteTender.findMany({ select: { ...decided, tenderKey: true, siteId: true, portalTenderId: true, refNo: true } }),
-    db.gemBid.findMany({ select: { ...decided, bidNumber: true } }),
-    db.tender.findMany({ select: { id: true, recordId: true, externalTenderId: true, tenderRef: true } }),
+    db.siteTender.findMany({ select: { ...decided, tenderKey: true, siteId: true, portalTenderId: true, refNo: true, title: true, organisation: true } }),
+    db.gemBid.findMany({ select: { ...decided, bidNumber: true, title: true } }),
+    db.tender.findMany({ select: { id: true, recordId: true, externalTenderId: true, tenderRef: true, projectName: true } }),
   ]);
   const sites = siteRaw as SiteRow[];
   const bids = bidRaw as GemRow[];
-  const tenders = tenderRaw as { id: string; recordId: string; externalTenderId: string | null; tenderRef: string | null }[];
+  const tenders = tenderRaw as { id: string; recordId: string; externalTenderId: string | null; tenderRef: string | null; projectName: string }[];
   const recordOf = new Map(tenders.map((tender) => [tender.id, tender.recordId]));
   const tm = new Map<string, SiteRow>();
   const siteBy = new Map<string, SiteRow[]>();
+  const decidedSiteBy = new Map<string, SiteRow>();
+  const decidedGemBy = new Map<string, GemRow>();
   for (const row of sites) {
     if (row.tenderKey.startsWith(KEY_PREFIX)) tm.set(row.tenderKey.slice(KEY_PREFIX.length), row);
     for (const n of [numberKey(row.portalTenderId), numberKey(row.refNo)]) if (n.length >= 5) siteBy.set(n, [...(siteBy.get(n) ?? []), row]);
+    rememberDecided(decidedSiteBy, fingerprintsOf(row.title, row.refNo, row.portalTenderId, row.organisation), row);
   }
   const gemBy = new Map(bids.map((bid) => [numberKey(bid.bidNumber), bid]));
+  for (const bid of bids) rememberDecided(decidedGemBy, fingerprintsOf(bid.title, bid.bidNumber, bid.bidNumber), bid);
   const registerBy = new Map<string, { id: string; recordId: string }>();
-  for (const tender of tenders) for (const n of [numberKey(tender.externalTenderId), numberKey(tender.tenderRef)]) if (n.length >= 5) registerBy.set(n, tender);
-  return { recordOf, tm, siteBy, gemBy, registerBy };
+  for (const tender of tenders) {
+    for (const n of [numberKey(tender.externalTenderId), numberKey(tender.tenderRef)]) if (n.length >= 5) registerBy.set(n, tender);
+    for (const fp of fingerprintsOf(tender.projectName || "", tender.tenderRef || "", tender.externalTenderId || "")) {
+      if (!registerBy.has(fp)) registerBy.set(fp, tender);
+    }
+  }
+  return { recordOf, tm, siteBy, gemBy, registerBy, decidedSiteBy, decidedGemBy };
 }
 type Index = Awaited<ReturnType<typeof portalIndex>>;
 
@@ -164,6 +198,15 @@ function resolve(t: TmTender, index: Index): Review | null {
     for (const row of index.siteBy.get(n) ?? []) if (row !== own) found.push(fromRow("site", row, index, { hasSite: Boolean(row.siteId) }));
     const tender = index.registerBy.get(n);
     if (tender) found.push({ kind: "tender", id: tender.id, status: "IMPORTED", tenderId: tender.id, recordId: tender.recordId, note: "", ignoreReason: "", ignoreComment: "", ignoredBy: "", ignoredAt: null, hasSite: false, bidNumber: "" });
+  }
+  // Same tender ignored/imported in Portals (or under another TenderMatch key) → do not show again as To review.
+  for (const fp of fingerprintsOf(String(t.title || ""), String(t.reference_no || ""), String(t.tender_id || ""), String(t.organization || ""))) {
+    const site = index.decidedSiteBy.get(fp);
+    if (site && site !== own) found.push(fromRow("site", site, index, { hasSite: Boolean(site.siteId) }));
+    const gemRow = index.decidedGemBy.get(fp);
+    if (gemRow && gemRow !== bid) found.push(fromRow("gem", gemRow, index, { bidNumber: gemRow.bidNumber }));
+    const registered = index.registerBy.get(fp);
+    if (registered) found.push({ kind: "tender", id: registered.id, status: "IMPORTED", tenderId: registered.id, recordId: registered.recordId, note: "", ignoreReason: "", ignoreComment: "", ignoredBy: "", ignoredAt: null, hasSite: false, bidNumber: "" });
   }
   if (!found.length) return null;
   // Most decided first; among equals a GeM bid (it has the bid documents), then this tender's own row.
