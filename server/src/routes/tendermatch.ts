@@ -51,11 +51,16 @@ tenderMatch.get("/scraper.html", (req, res) => sendPage(req, res, "scraper.html"
 tenderMatch.use((req: Request, res: Response, next: NextFunction) => {
   const mod = loadTendermatch();
   if (!mod) {
+    const message = tendermatchLoadError() || "AI tender dashboard could not start inside Coal & Ash.";
+    if (req.path.startsWith("/api/") || req.accepts("json")) {
+      res.status(503).json({ error: message });
+      return;
+    }
     res
       .status(503)
       .type("html")
       .send(
-        `<p style="font-family:sans-serif;padding:24px">AI tender dashboard could not start inside Coal &amp; Ash.<br>${tendermatchLoadError() || "Unknown error."}<br>Redeploy with the <code>tendermatch/</code> folder included in the image.</p>`,
+        `<p style="font-family:sans-serif;padding:24px">AI tender dashboard could not start inside Coal &amp; Ash.<br>${message}<br>Redeploy with the <code>tendermatch/</code> folder included in the image.</p>`,
       );
     return;
   }

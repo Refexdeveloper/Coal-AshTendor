@@ -42,6 +42,10 @@ export function loadTendermatch(): TmModule | null {
   }
   try {
     if (!process.env.USE_BROWSER && !process.env.TENDERMATCH_USE_BROWSER) process.env.USE_BROWSER = "never";
+    // Cloud Run image FS is read-only — TenderMatch writes uploads/store under /tmp.
+    if (!process.env.TENDERMATCH_ROOT && (process.env.K_SERVICE || process.env.INSTANCE_CONNECTION_NAME || process.env.STORAGE_BACKEND === "gcs")) {
+      process.env.TENDERMATCH_ROOT = path.join(require("os").tmpdir(), "coal-ash-tendermatch");
+    }
     const requireFrom = createRequire(path.join(dir, "server.js"));
     tm = requireFrom("./server.js") as TmModule;
     if (!started) {

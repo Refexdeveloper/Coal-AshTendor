@@ -4,8 +4,10 @@ const path = require("path");
 
 /** input/link_overrides.json: { "<link in Excel>": "<correct tender-list link>" } */
 function loadOverrides() {
-  const f = path.join(__dirname, "..", "input", "link_overrides.json");
-  if (!fs.existsSync(f)) return {};
+  const { inputDir, packagedRoot } = require("./paths");
+  const candidates = [path.join(inputDir(), "link_overrides.json"), path.join(packagedRoot, "input", "link_overrides.json")];
+  const f = candidates.find((p) => fs.existsSync(p));
+  if (!f) return {};
   const raw = JSON.parse(fs.readFileSync(f, "utf8"));
   const map = {};
   for (const [k, v] of Object.entries(raw)) if (!k.startsWith("_")) map[k.replace(/\/+$/, "").toLowerCase()] = v;

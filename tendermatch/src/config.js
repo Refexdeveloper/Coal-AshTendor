@@ -1,15 +1,17 @@
-require("dotenv").config();
 const path = require("path");
+require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
+const paths = require("./paths");
+paths.prepare();
 
-const root = path.join(__dirname, "..");
+const root = paths.writableRoot();
 const num = (v, d) => (v === undefined || v === "" ? d : Number(v));
 const bool = (v, d) => (v === undefined || v === "" ? d : /^(1|true|yes)$/i.test(v));
 
 module.exports = {
   root,
-  websitesFile: process.env.WEBSITES_FILE || path.join(root, "input", "websites.xlsx"),
-  keywordsFile: process.env.KEYWORDS_FILE || path.join(root, "input", "keywords.xlsx"),
-  outputDir: path.join(root, "output"),
+  websitesFile: process.env.WEBSITES_FILE || path.join(paths.inputDir(), "websites.xlsx"),
+  keywordsFile: process.env.KEYWORDS_FILE || path.join(paths.inputDir(), "keywords.xlsx"),
+  outputDir: process.env.TENDERMATCH_OUTPUT_DIR || paths.outputDir(),
 
   openaiKey: process.env.OPENAI_API_KEY,
   model: process.env.OPENAI_MODEL || "gpt-4o-mini",

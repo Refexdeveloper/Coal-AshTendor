@@ -8,13 +8,21 @@ const fs = require("fs");
 const path = require("path");
 const store = require("./store");
 const { amountStatus } = require("./criteria");
+const { dataDir } = require("./paths");
 
-const DATA = path.join(__dirname, "..", "data");
-const ACTIONS = path.join(DATA, "actions.json");
-const SCHEDULE = path.join(DATA, "schedule.json");
+const ACTIONS = () => path.join(dataDir(), "actions.json");
+const SCHEDULE = () => path.join(dataDir(), "schedule.json");
 
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
-const writeJson = (f, v) => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(f + ".tmp", JSON.stringify(v, null, 1)); fs.renameSync(f + ".tmp", f); };
+const writeJson = (f, v) => {
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f + ".tmp", JSON.stringify(v, null, 1));
+    fs.renameSync(f + ".tmp", f);
+  } catch (error) {
+    console.error("[tendermatch] portal write failed:", f, error instanceof Error ? error.message : error);
+  }
+};
 
 /* ---------------- dates ---------------- */
 const MON = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
@@ -71,7 +79,7 @@ function detectState(t) {
 
 /* ---------------- user actions ---------------- */
 let actions = null;
-const loadActions = () => (actions = actions || readJson(ACTIONS, {}));
+const loadActions = () => (actions = actions || readJson(ACTIONS(), {}));
 function setAction(key, patch) {
   const a = loadActions();
   const cur = a[key] || {};
@@ -79,7 +87,7 @@ function setAction(key, patch) {
   if (patch.saved) next.rejected = false;
   if (patch.rejected) next.saved = false;
   a[key] = next;
-  writeJson(ACTIONS, a);
+  writeJson(ACTIONS(), a);
   return next;
 }
 
@@ -156,7 +164,7 @@ function listTenders(keywords) {
 
 /* ---------------- daily + 24/7 keyword refresh schedule ---------------- */
 function scheduleInfo(cfgTime, refreshEveryHours = 0) {
-  const s = readJson(SCHEDULE, {});
+  const s = readJson(SCHEDULE(), {});
   const [hh, mm] = String(cfgTime || "07:00").split(":").map(Number);
   const nextDaily = new Date();
   nextDaily.setHours(hh || 0, mm || 0, 0, 0);
@@ -179,17 +187,17 @@ function scheduleInfo(cfgTime, refreshEveryHours = 0) {
   };
 }
 function markRun(result) {
-  const s = readJson(SCHEDULE, {});
-  writeJson(SCHEDULE, { ...s, lastRun: new Date().toISOString(), lastRunDay: localDay(), lastResult: result });
+  const s = readJson(SCHEDULE(), {});
+  writeJson(SCHEDULE(), { ...s, lastRun: new Date().toISOString(), lastRunDay: localDay(), lastResult: result });
 }
 function markRefresh(result) {
-  const s = readJson(SCHEDULE, {});
-  writeJson(SCHEDULE, { ...s, lastRefreshAt: new Date().toISOString(), lastRefreshResult: result });
+  const s = readJson(SCHEDULE(), {});
+  writeJson(SCHEDULE(), { ...s, lastRefreshAt: new Date().toISOString(), lastRefreshResult: result });
 }
 /** Every minute: if today's run time has passed and today has not run yet -> start (also catches up after the Mac was off). */
 function startDailyScheduler(cfgTime, start) {
   const tick = () => {
-    const s = readJson(SCHEDULE, {});
+    const s = readJson(SCHEDULE(), {});
     if (s.lastRunDay === localDay()) return;
     const [hh, mm] = String(cfgTime).split(":").map(Number);
     const now = new Date();
@@ -208,7 +216,7 @@ function startKeywordRefreshScheduler(everyHours, start) {
   if (hours <= 0) return null;
   const ms = hours * 3600 * 1000;
   const tick = () => {
-    const s = readJson(SCHEDULE, {});
+    const s = readJson(SCHEDULE(), {});
     const last = s.lastRefreshAt ? new Date(s.lastRefreshAt).getTime() : 0;
     if (last && Date.now() - last < ms - 30000) return;
     if (start()) markRefresh({ status: "started", at: new Date().toISOString() });

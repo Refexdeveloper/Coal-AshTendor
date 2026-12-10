@@ -6,13 +6,14 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const { dataDir } = require("./paths");
 
-const FILE = path.join(__dirname, "..", "data", "store.json");
+const FILE = () => path.join(dataDir(), "store.json");
 let store = null;
 
 function load() {
   if (store) return store;
-  try { store = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { store = {}; }
+  try { store = JSON.parse(fs.readFileSync(FILE(), "utf8")); } catch { store = {}; }
   store.checked = store.checked || {};
   store.tenders = store.tenders || {};
   return store;
@@ -20,10 +21,15 @@ function load() {
 
 function save() {
   if (!store) return;
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const tmp = FILE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(store));
-  fs.renameSync(tmp, FILE);
+  try {
+    const file = FILE();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = file + ".tmp";
+    fs.writeFileSync(tmp, JSON.stringify(store));
+    fs.renameSync(tmp, file);
+  } catch (error) {
+    console.error("[tendermatch] store save failed:", error instanceof Error ? error.message : error);
+  }
 }
 
 const normText = (s) => String(s || "").toLowerCase().replace(/\b\d{1,2}[-/][a-z0-9]{2,3}[-/]\d{2,4}\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
@@ -101,17 +107,25 @@ function stats() { const s = load(); return { checked: Object.keys(s.checked).le
 module.exports = { load, save, pruneTenders, dropByListing, isChecked, checkedVerdict, markChecked, hasTender, addTender, allTenders, tenderKey, stats };
 
 /* ---------- Scraping logs: latest status per website + run history (data/site_status.json, data/runs.json) ---------- */
-const DATA = path.dirname(FILE);
+const DATA = () => dataDir();
 const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
-const writeJson = (f, v) => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(f + ".tmp", JSON.stringify(v)); fs.renameSync(f + ".tmp", f); };
-const SITE_STATUS = path.join(DATA, "site_status.json");
-const RUNS = path.join(DATA, "runs.json");
+const writeJson = (f, v) => {
+  try {
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f + ".tmp", JSON.stringify(v));
+    fs.renameSync(f + ".tmp", f);
+  } catch (error) {
+    console.error("[tendermatch] write failed:", f, error instanceof Error ? error.message : error);
+  }
+};
+const SITE_STATUS = () => path.join(DATA(), "site_status.json");
+const RUNS = () => path.join(DATA(), "runs.json");
 
 /** Is this site-log line a failure (site could not be scraped)? */
 const isFailed = (l) => /fail|error/i.test(l.result || "");
 
 function recordRun(run) {
-  const st = readJson(SITE_STATUS, {});
+  const st = readJson(SITE_STATUS(), {});
   for (const l of run.siteLog) {
     const key = l.siteKey || (l.originalUrl || l.url || l.name || "").toLowerCase();
     if (st[key] && st[key].checkedAt > run.finishedAt) continue; // never let an older log overwrite a newer status
@@ -122,8 +136,8 @@ function recordRun(run) {
       checkedAt: run.finishedAt, runId: run.id,
     };
   }
-  writeJson(SITE_STATUS, st);
-  const runs = readJson(RUNS, []);
+  writeJson(SITE_STATUS(), st);
+  const runs = readJson(RUNS(), []);
   const sum = (f) => (run.siteLog.some((l) => l[f] != null) ? run.siteLog.reduce((a, l) => a + (Number(l[f]) || 0), 0) : null);
   runs.unshift({
     id: run.id, trigger: run.trigger || "manual", startedAt: run.startedAt, finishedAt: run.finishedAt,
@@ -131,10 +145,10 @@ function recordRun(run) {
     discovered: sum("discovered"), matched: sum("matched"), rejected: sum("rejected"), newTenders: run.newTenders, file: run.file,
   });
   runs.sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)));
-  writeJson(RUNS, runs.slice(0, 50));
+  writeJson(RUNS(), runs.slice(0, 50));
 }
-const siteStatus = () => readJson(SITE_STATUS, {});
-const runHistory = () => readJson(RUNS, []);
+const siteStatus = () => readJson(SITE_STATUS(), {});
+const runHistory = () => readJson(RUNS(), []);
 
 module.exports.recordRun = recordRun;
 module.exports.siteStatus = siteStatus;
