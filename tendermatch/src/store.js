@@ -1,0 +1,141 @@
+/**
+ * Memory between searches (data/store.json):
+ *   checked  – every snippet the AI already judged (relevant or not) → never sent to AI again
+ *   tenders  – every relevant tender ever found → a new search shows only tenders not in here
+ */
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const FILE = path.join(__dirname, "..", "data", "store.json");
+let store = null;
+
+function load() {
+  if (store) return store;
+  try { store = JSON.parse(fs.readFileSync(FILE, "utf8")); } catch { store = {}; }
+  store.checked = store.checked || {};
+  store.tenders = store.tenders || {};
+  return store;
+}
+
+function save() {
+  if (!store) return;
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  const tmp = FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify(store));
+  fs.renameSync(tmp, FILE);
+}
+
+const normText = (s) => String(s || "").toLowerCase().replace(/\b\d{1,2}[-/][a-z0-9]{2,3}[-/]\d{2,4}\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const hash = (s) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 16);
+
+/** Snippet fingerprint (dates removed so a changed "published" date doesn't make it look new). */
+const blockKey = (text) => hash(normText(text));
+
+/** Tender identity: Tender ID > reference number > title + organisation. */
+function tenderKey(t) {
+  if (t.tender_id) return "id:" + t.tender_id.toLowerCase();
+  if (t.reference_no && t.reference_no.length > 5) return "ref:" + normText(t.reference_no);
+  return "t:" + hash(normText(t.title) + "|" + normText(t.organization || t.portal));
+}
+
+function isChecked(text) { return !!load().checked[blockKey(text)]; }
+/** 1 = judged relevant earlier, 0 = rejected earlier, null = never checked */
+function checkedVerdict(text) { const c = load().checked[blockKey(text)]; return c ? c.r : null; }
+function markChecked(text, relevant) { load().checked[blockKey(text)] = { r: relevant ? 1 : 0, at: Date.now() }; }
+
+function hasTender(t) { const s = load(); const k = tenderKey(t); return !!(s.tenders[k] || (s.expired && s.expired[k])); }
+function addTender(t) {
+  const s = load();
+  const k = tenderKey(t);
+  const now = new Date().toISOString();
+  if (s.tenders[k]) {
+    const cur = s.tenders[k];
+    cur.lastSeen = now;
+    // Refresh missing listing fields so dates/amounts appear after a later keyword run.
+    for (const f of ["published_date", "closing_date", "opening_date", "amountInr", "amountCrore", "amount_text", "minCrore", "status", "keyword", "heading", "reference_no", "organization", "title"]) {
+      if ((cur[f] == null || cur[f] === "") && t[f] != null && t[f] !== "") cur[f] = t[f];
+    }
+    if (t.amountInr != null && (cur.amountInr == null || cur.status === "Amount not found")) {
+      cur.amountInr = t.amountInr;
+      cur.amountCrore = t.amountCrore;
+      cur.amount_text = t.amount_text || cur.amount_text;
+      cur.status = t.status || cur.status;
+      cur.minCrore = t.minCrore ?? cur.minCrore;
+    }
+    return false;
+  }
+  s.tenders[k] = { ...t, key: k, firstSeen: now, lastSeen: now };
+  return true;
+}
+/** Move expired/old tenders out of the saved list (kept in store.expired, never shown as new again). */
+function pruneTenders(isStale) {
+  const s = load();
+  s.expired = s.expired || {};
+  let n = 0;
+  for (const [k, t] of Object.entries(s.tenders)) if (isStale(t)) { s.expired[k] = t; delete s.tenders[k]; n++; }
+  return n;
+}
+/**
+ * AI re-check: a listing the AI now rejects → move matching saved tenders of that portal to s.dropped
+ * (kept for audit / undo, never shown as matches). Returns how many were moved.
+ */
+function dropByListing(portal, text, reason) {
+  const s = load();
+  s.dropped = s.dropped || {};
+  const lt = normText(text);
+  let n = 0;
+  for (const [k, t] of Object.entries(s.tenders)) {
+    if (t.portal !== portal) continue;
+    const tt = normText(t.title).slice(0, 120);
+    if (tt.length < 20 || !lt.includes(tt)) continue;
+    s.dropped[k] = { ...t, droppedAt: new Date().toISOString(), dropReason: reason };
+    delete s.tenders[k];
+    n++;
+  }
+  return n;
+}
+function allTenders() { return Object.values(load().tenders); }
+function stats() { const s = load(); return { checked: Object.keys(s.checked).length, tenders: Object.keys(s.tenders).length }; }
+
+module.exports = { load, save, pruneTenders, dropByListing, isChecked, checkedVerdict, markChecked, hasTender, addTender, allTenders, tenderKey, stats };
+
+/* ---------- Scraping logs: latest status per website + run history (data/site_status.json, data/runs.json) ---------- */
+const DATA = path.dirname(FILE);
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch { return d; } };
+const writeJson = (f, v) => { fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(f + ".tmp", JSON.stringify(v)); fs.renameSync(f + ".tmp", f); };
+const SITE_STATUS = path.join(DATA, "site_status.json");
+const RUNS = path.join(DATA, "runs.json");
+
+/** Is this site-log line a failure (site could not be scraped)? */
+const isFailed = (l) => /fail|error/i.test(l.result || "");
+
+function recordRun(run) {
+  const st = readJson(SITE_STATUS, {});
+  for (const l of run.siteLog) {
+    const key = l.siteKey || (l.originalUrl || l.url || l.name || "").toLowerCase();
+    if (st[key] && st[key].checkedAt > run.finishedAt) continue; // never let an older log overwrite a newer status
+    st[key] = {
+      name: l.name, url: l.url, originalUrl: l.originalUrl || "", classification: l.classification,
+      result: l.result, failed: isFailed(l), http: l.status || null, note: (l.note || "").trim(), error: l.error || null,
+      discovered: l.discovered ?? 0, matched: l.matched ?? null, rejected: l.rejected ?? null, newTenders: l.relevant || 0,
+      checkedAt: run.finishedAt, runId: run.id,
+    };
+  }
+  writeJson(SITE_STATUS, st);
+  const runs = readJson(RUNS, []);
+  const sum = (f) => (run.siteLog.some((l) => l[f] != null) ? run.siteLog.reduce((a, l) => a + (Number(l[f]) || 0), 0) : null);
+  runs.unshift({
+    id: run.id, trigger: run.trigger || "manual", startedAt: run.startedAt, finishedAt: run.finishedAt,
+    websites: run.siteLog.length, failed: run.siteLog.filter(isFailed).length,
+    discovered: sum("discovered"), matched: sum("matched"), rejected: sum("rejected"), newTenders: run.newTenders, file: run.file,
+  });
+  runs.sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)));
+  writeJson(RUNS, runs.slice(0, 50));
+}
+const siteStatus = () => readJson(SITE_STATUS, {});
+const runHistory = () => readJson(RUNS, []);
+
+module.exports.recordRun = recordRun;
+module.exports.siteStatus = siteStatus;
+module.exports.runHistory = runHistory;

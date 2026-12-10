@@ -14,6 +14,10 @@ RUN npm ci
 
 COPY client client
 COPY server server
+COPY tendermatch tendermatch
+
+# TenderMatch (AI dashboard) — skip Playwright browsers; scraping uses fetch on Cloud Run.
+RUN cd tendermatch && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --omit=dev
 
 RUN npm run build
 
@@ -21,6 +25,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=8080
 ENV STORAGE_BACKEND=gcs
+ENV TENDERMATCH_USE_BROWSER=never
 
 EXPOSE 8080
 

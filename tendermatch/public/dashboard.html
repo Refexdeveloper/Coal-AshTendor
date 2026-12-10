@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Tender Dashboard</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#151a26; --muted:#677089; --line:#e4e7ef; --brand:#2f5bea; --brand-soft:#eaf0ff;
+          --green:#128c4a; --green-soft:#e3f5ea; --red:#c62f45; --red-soft:#fdecee; --amber:#9a6400; --amber-soft:#fff4dc; --chip:#f1f3f8; }
+  * { box-sizing:border-box; } [hidden] { display:none !important; }
+  body { margin:0; font:14.5px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  a { color:var(--brand); text-decoration:none; } a:hover { text-decoration:underline; }
+  button, input, select { font:inherit; }
+  button { cursor:pointer; }
+  header { background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:24px; padding:12px 28px; position:sticky; top:0; z-index:20; flex-wrap:wrap; }
+  .logo { font-weight:800; font-size:20px; color:var(--brand); letter-spacing:-.02em; } .logo span { color:var(--ink); }
+  header nav { display:flex; gap:6px; flex:1; }
+  header nav a { padding:7px 13px; border-radius:8px; color:#2a3142; }
+  header nav a.on { background:var(--brand-soft); color:var(--brand); font-weight:600; }
+  header nav a:hover { text-decoration:none; background:var(--chip); }
+  main { max-width:1440px; margin:0 auto; padding:22px 28px 60px; display:flex; flex-direction:column; gap:20px; }
+  h2 { font-size:17px; margin:0 0 12px; letter-spacing:-.01em; display:flex; align-items:center; gap:10px; }
+  h2 small { font-weight:400; color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .grid2 { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:20px; align-items:start; }
+  .muted { color:var(--muted); } .small { font-size:12.5px; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:9px; padding:8px 14px; display:inline-flex; align-items:center; gap:6px; color:#2a3142; white-space:nowrap; }
+  .btn:hover { background:#fafbfe; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .btn.excel { background:#2e9e5b; border-color:#2e9e5b; color:#fff; font-weight:600; }
+  .btn:disabled { opacity:.55; cursor:default; }
+  /* inputs */
+  .inputs { display:grid; grid-template-columns:1fr 1fr auto; gap:16px; align-items:stretch; }
+  .upl { border:1px dashed #cdd3e1; border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .upl.ok { border-style:solid; border-color:#bfe3cc; background:#fbfefc; }
+  .upl.bad { border-style:solid; border-color:#f2c2ca; background:#fffafb; }
+  .upl .t { font-weight:600; display:flex; justify-content:space-between; gap:8px; }
+  .upl .f { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .upl label.pick { align-self:flex-start; margin-top:4px; }
+  .upl input[type=file] { display:none; }
+  .upl details { font-size:12.5px; } .upl details summary { cursor:pointer; color:var(--muted); }
+  .upl details ul { margin:6px 0 0; padding-left:18px; max-height:160px; overflow:auto; }
+  .runbox { display:flex; flex-direction:column; justify-content:center; gap:8px; min-width:220px; }
+  .bar { height:8px; background:var(--chip); border-radius:99px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--brand); width:0; transition:width .4s; }
+  /* KPIs */
+  .kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:14px; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px 16px; }
+  .kpi .v { font-size:26px; font-weight:700; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .kpi .l { color:var(--muted); font-size:13px; }
+  .kpi .s { color:var(--muted); font-size:12px; margin-top:2px; }
+  .kpi.good .v { color:var(--green); } .kpi.bad .v { color:var(--red); }
+  /* tables */
+  .tw { overflow:auto; border:1px solid var(--line); border-radius:10px; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f8f9fc; font-weight:600; color:#3a4256; position:sticky; top:0; z-index:1; white-space:nowrap; }
+  th[data-sort] { cursor:pointer; } th[data-sort]:hover { color:var(--brand); }
+  tr:last-child td { border-bottom:0; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  tbody tr.click { cursor:pointer; } tbody tr.click:hover { background:#fafbfe; }
+  .pill { display:inline-block; border-radius:99px; padding:1px 9px; font-size:12px; font-weight:600; white-space:nowrap; background:var(--chip); color:#3a4256; }
+  .pill.ok { background:var(--green-soft); color:var(--green); }
+  .pill.bad { background:var(--red-soft); color:var(--red); }
+  .pill.warn { background:var(--amber-soft); color:var(--amber); }
+  .clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .hbar { display:flex; align-items:center; gap:8px; }
+  .hbar .track { flex:1; height:10px; background:var(--chip); border-radius:99px; overflow:hidden; min-width:60px; }
+  .hbar .track i { display:block; height:100%; border-radius:99px; background:var(--brand); }
+  .hbar .track i.ok { background:var(--green); } .hbar .track i.warn { background:#d9a23a; } .hbar .track i.bad { background:#c9ced9; }
+  .hbar b { min-width:36px; text-align:right; font-variant-numeric:tabular-nums; font-weight:600; }
+  .brow { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(70px,1fr) 44px; gap:10px; align-items:center; margin:9px 0; font-size:13px; }
+  .brow .track { height:10px; background:var(--chip); border-radius:99px; overflow:hidden; }
+  .brow .track i { display:block; height:100%; border-radius:99px; background:var(--brand); }
+  .brow .track i.ok { background:var(--green); } .brow .track i.warn { background:#d9a23a; } .brow .track i.bad { background:#c9ced9; }
+  .brow b { text-align:right; font-variant-numeric:tabular-nums; }
+  .brow[data-f] { cursor:pointer; border-radius:6px; } .brow[data-f]:hover span { color:var(--brand); }
+  .grid2 > .card { min-width:0; }
+  /* filters */
+  .filters { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin-bottom:12px; }
+  .filters label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  .filters input, .filters select { border:1px solid var(--line); border-radius:8px; padding:6px 9px; background:#fff; color:var(--ink); min-width:0; }
+  .filters .wide { flex:1 1 220px; } .filters .wide input { width:100%; }
+  .filters input[type=number] { width:90px; }
+  .filters select { max-width:230px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .chip { background:var(--chip); border:0; border-radius:99px; padding:4px 12px; font-size:13px; color:#2a3142; }
+  .chip.on { background:var(--brand); color:#fff; }
+  .toolbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+  /* modal */
+  dialog { border:0; border-radius:16px; padding:0; width:min(760px, calc(100vw - 32px)); max-height:calc(100vh - 48px); box-shadow:0 20px 60px rgba(20,26,40,.25); }
+  dialog::backdrop { background:rgba(20,26,40,.35); }
+  .md { padding:20px 22px; overflow:auto; max-height:calc(100vh - 48px); }
+  .md h3 { margin:0 0 4px; font-size:17px; line-height:1.35; }
+  .md dl { display:grid; grid-template-columns:170px 1fr; gap:6px 14px; margin:16px 0; font-size:13.5px; }
+  .md dt { color:var(--muted); } .md dd { margin:0; word-break:break-word; }
+  .md .acts { display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; border-top:1px solid var(--line); padding-top:14px; }
+  .empty { padding:28px; text-align:center; color:var(--muted); }
+  @media (max-width:1100px) { .kpis { grid-template-columns:repeat(3,1fr); } .inputs { grid-template-columns:1fr 1fr; } .runbox { grid-column:1/-1; } .grid2 { grid-template-columns:1fr; } }
+  @media (max-width:760px) {
+    header { padding:10px 16px; gap:10px; } main { padding:16px 16px 40px; }
+    .grid2, .inputs { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(2,1fr); }
+    .md dl { grid-template-columns:1fr; } .md dt { margin-top:6px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Tender<span>Match</span></div>
+  <nav>
+    <a href="/">Coal &amp; Ash Portal</a>
+    <a href="/dashboard.html" class="on">Dashboard</a>
+    <a href="/scraper.html">Scraper console</a>
+  </nav>
+  <span class="small muted" id="updated"></span>
+</header>
+
+<main>
+  <!-- 1. Inputs -->
+  <section class="card">
+    <h2>Excel inputs <small>Upload both files, check them, then run every website</small></h2>
+    <div class="inputs">
+      <div class="upl" id="uplWebsites">
+        <div class="t">Website master <span id="wsPill"></span></div>
+        <div class="f" id="wsFile">—</div>
+        <div class="small" id="wsSum"></div>
+        <details id="wsIss" hidden><summary></summary><ul></ul></details>
+        <label class="btn pick">Upload new file…<input type="file" accept=".xlsx" data-kind="websites" /></label>
+      </div>
+      <div class="upl" id="uplKeywords">
+        <div class="t">Matching criteria <span id="kwPill"></span></div>
+        <div class="f" id="kwFile">—</div>
+        <div class="small" id="kwSum"></div>
+        <details id="kwIss" hidden><summary></summary><ul></ul></details>
+        <label class="btn pick">Upload new file…<input type="file" accept=".xlsx" data-kind="keywords" /></label>
+      </div>
+      <div class="runbox">
+        <button class="btn primary" id="runAll">▶ Run all websites</button>
+        <label class="small" style="display:flex;gap:6px;align-items:flex-start;color:var(--muted)"><input type="checkbox" id="recheck" style="margin-top:3px" /> <span>Re-check everything with AI – ignores earlier decisions, removes matches the AI rejects (slower)</span></label>
+        <div class="bar" hidden id="runBar"><i></i></div>
+        <div class="small muted" id="runMsg">Scrapes every link in the website master and matches it against the criteria.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. KPIs -->
+  <section class="kpis" id="kpis"></section>
+
+  <!-- 3. Keyword-wise + amount-wise -->
+  <section class="grid2">
+    <div class="card">
+      <h2>Keyword-wise matching <small>live tenders, by criteria heading</small></h2>
+      <div class="tw"><table id="kwTable"></table></div>
+    </div>
+    <div class="card">
+      <h2>Amount-wise matching <small>against each heading's amount criteria</small></h2>
+      <div id="amtBuckets"></div>
+      <h2 style="margin-top:18px">Tender value bands <small>matching tenders with a published amount</small></h2>
+      <div id="amtBands"></div>
+    </div>
+  </section>
+
+  <!-- 4. Results -->
+  <section class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">Matching tenders <small id="resCount"></small></h2>
+      <button class="btn excel" id="export">⬇ Export to Excel</button>
+    </div>
+    <div class="filters">
+      <label class="wide">Search<input id="fQ" placeholder="Title, tender ID, organisation…" /></label>
+      <label>Heading<select id="fHeading"><option value="">All headings</option></select></label>
+      <label>Matched keyword<select id="fKeyword"><option value="">All keywords</option></select></label>
+      <label>Website<select id="fSite"><option value="">All websites</option></select></label>
+      <label>Amount from (Cr)<input id="fMin" type="number" min="0" step="0.1" /></label>
+      <label>to (Cr)<input id="fMax" type="number" min="0" step="0.1" /></label>
+      <label>Closing from<input id="fCf" type="date" /></label>
+      <label>Closing to<input id="fCt" type="date" /></label>
+      <label>Show<select id="fMatch">
+        <option value="match">Matching (in range + amount not published)</option>
+        <option value="range">Amount in range only</option>
+        <option value="unknown">Amount not published only</option>
+        <option value="out">Rejected – amount out of range</option>
+      </select></label>
+      <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:6px"><input type="checkbox" id="fClosed" /> include closed</label>
+      <button class="btn" id="fReset">Reset</button>
+    </div>
+    <div class="tw" style="max-height:640px"><table id="resTable"></table></div>
+  </section>
+
+  <!-- 5. Website status -->
+  <section class="card">
+    <div class="toolbar">
+      <h2 style="margin:0">Website-wise scraping status <small id="siteCount"></small></h2>
+      <input id="sQ" placeholder="Find website…" style="border:1px solid var(--line);border-radius:8px;padding:6px 10px" />
+    </div>
+    <div class="chips" id="siteChips"></div>
+    <div class="tw" style="max-height:560px"><table id="siteTable"></table></div>
+  </section>
+
+  <!-- 6. Run log -->
+  <section class="card">
+    <h2>Scraping runs <small>most recent first</small></h2>
+    <div class="tw" style="max-height:360px"><table id="runTable"></table></div>
+  </section>
+</main>
+
+<dialog id="dlg"><div class="md" id="dlgBody"></div></dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const OLD_SERVER = "The server is running an older version – stop it and run “npm start” again, then reload this page.";
+/** fetch → JSON; a non-JSON reply (HTML 404) means the server predates this dashboard */
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const text = await r.text();
+  let j;
+  try { j = JSON.parse(text); } catch { throw new Error(r.status === 404 ? OLD_SERVER : `Server error (HTTP ${r.status})`); }
+  return { r, j };
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+const nf = (n) => Number(n || 0).toLocaleString("en-IN");
+const cr = (t) => t.amountCrore != null ? `₹${Number(t.amountCrore).toLocaleString("en-IN", { maximumFractionDigits: 2 })} Cr` : "";
+const when = (iso) => iso ? new Date(iso).toLocaleString("en-IN", { day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit" }) : "—";
+const rangeLabel = (min, max) => min && max ? `₹${min}–${max} Cr` : max ? `≤ ₹${max} Cr` : min ? `≥ ₹${min} Cr` : "any amount";
+const STATUS = {
+  "Qualified": ["In range", "ok"], "Amount not found": ["Amount not published", "warn"],
+  "Below threshold": ["Below minimum", "bad"], "Above range": ["Above maximum", "bad"],
+};
+const isOut = (t) => t.status === "Below threshold" || t.status === "Above range";
+
+let D = null;              // /api/dashboard payload
+let siteFilter = "all";
+let sortKey = "closingDay", sortDir = 1;
+let shownKeys = [];
+
+async function load() {
+  try { D = (await api("/api/dashboard")).j; } catch (e) { D = { error: e.message }; }
+  if (D.error) { $("#kpis").innerHTML = `<div class="card" style="grid-column:1/-1">Could not load: ${esc(D.error)}</div>`; return; }
+  $("#updated").textContent = "Updated " + new Date().toLocaleTimeString("en-IN", { hour:"2-digit", minute:"2-digit" });
+  renderInputs(); renderKpis(); renderKeywordWise(); renderAmountWise(); fillFilterOptions(); renderResults(); renderSites(); renderRuns(); renderRunState();
+}
+
+/* ---------- inputs ---------- */
+function renderInputs() {
+  const v = D.validation || {};
+  const W = v.websites || {}, K = v.keywords || {};
+  const pill = (p) => p.errors && p.errors.length ? '<span class="pill bad">Error</span>' : p.issues && p.issues.length ? `<span class="pill warn">${p.issues.length} note${p.issues.length > 1 ? "s" : ""}</span>` : '<span class="pill ok">Valid</span>';
+  $("#uplWebsites").className = "upl " + (W.errors && W.errors.length ? "bad" : "ok");
+  $("#uplKeywords").className = "upl " + (K.errors && K.errors.length ? "bad" : "ok");
+  $("#wsPill").innerHTML = pill(W); $("#kwPill").innerHTML = pill(K);
+  $("#wsFile").textContent = W.file || "—"; $("#kwFile").textContent = K.file || "—";
+  $("#wsSum").innerHTML = W.errors && W.errors.length ? `<b style="color:var(--red)">${esc(W.errors.join("; "))}</b>` :
+    `<b>${nf(W.valid)}</b> unique website links · ${Object.entries(W.byClassification || {}).map(([k, n]) => `${esc(k)} ${n}`).join(" · ")}`;
+  $("#kwSum").innerHTML = K.errors && K.errors.length ? `<b style="color:var(--red)">${esc(K.errors.join("; "))}</b>` :
+    `<b>${nf(K.keywords)}</b> keywords in <b>${(K.headings || []).length}</b> headings · sheets: ${(K.sheets || []).map((s) => esc(s.name)).join(", ")}`;
+  issues("#wsIss", W.issues, (i) => `Row ${i.row}: ${esc(i.name)} – ${esc(i.problem)}`);
+  issues("#kwIss", K.issues, (i) => `${i.sheet ? esc(i.sheet) + " row " + i.row + ": " : ""}${esc(i.name)} – ${esc(i.problem)}${i.value ? ` (“${esc(i.value)}”)` : ""}`);
+}
+function issues(sel, list, fmt) {
+  const el = $(sel);
+  el.hidden = !(list && list.length);
+  if (el.hidden) return;
+  el.querySelector("summary").textContent = `${list.length} note${list.length > 1 ? "s" : ""} – show`;
+  el.querySelector("ul").innerHTML = list.map((i) => `<li>${fmt(i)}</li>`).join("");
+}
+document.querySelectorAll(".upl input[type=file]").forEach((inp) => inp.addEventListener("change", async () => {
+  const f = inp.files[0]; if (!f) return;
+  const kind = inp.dataset.kind;
+  const box = kind === "websites" ? $("#wsSum") : $("#kwSum");
+  box.textContent = "Uploading and checking " + f.name + "…";
+  try {
+    const { r, j } = await api(`/api/inputs/upload?kind=${kind}&name=${encodeURIComponent(f.name)}`, { method:"POST", headers:{ "Content-Type":"application/octet-stream" }, body: f });
+    if (!r.ok) { box.innerHTML = `<b style="color:var(--red)">Not saved: ${esc(j.error || (j.report && j.report.errors.join("; ")) || "invalid file")}</b>`; }
+    else { await load(); box.innerHTML += ` <span class="pill ok">Uploaded ${esc(f.name)}</span>`; }
+  } catch (e) { box.innerHTML = `<b style="color:var(--red)">Upload failed: ${esc(e.message)}</b>`; }
+  inp.value = "";
+}));
+
+/* ---------- run all ---------- */
+$("#runAll").addEventListener("click", async () => {
+  $("#runAll").disabled = true;
+  let r, j;
+  try { ({ r, j } = await api("/api/run-all", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ recheck: $("#recheck").checked }) })); }
+  catch (e) { $("#runMsg").textContent = e.message; $("#runAll").disabled = false; return; }
+  if (!r.ok) { $("#runMsg").textContent = j.error || "Could not start"; $("#runAll").disabled = false; return; }
+  D.running = true; D.progress = 0; D.total = 0; renderRunState();
+});
+function renderRunState() {
+  const on = D && D.running;
+  $("#runAll").disabled = !!on;
+  $("#runBar").hidden = !on;
+  if (on) {
+    const pct = D.total ? Math.round((D.progress / D.total) * 100) : 2;
+    $("#runBar i").style.width = pct + "%";
+    $("#runMsg").textContent = D.total ? `Running (${D.trigger || "search"}): ${D.progress} of ${D.total} websites done…` : "Starting…";
+  } else if (D && D.runs && D.runs[0]) {
+    const r = D.runs[0];
+    $("#runMsg").textContent = `Last run ${when(r.finishedAt)}: ${r.websites} websites, ${r.failed} failed, ${r.newTenders} new tenders.`;
+  }
+}
+const es = new EventSource("/api/events");
+let reloadTimer = null;
+es.onmessage = (m) => {
+  const e = JSON.parse(m.data);
+  if (!D) return;
+  if (e.type === "job-start") { D.running = true; D.trigger = e.trigger; D.progress = 0; D.total = 0; }
+  if (e.type === "start") D.total = e.sites;
+  if (e.type === "site-done") { D.progress = e.done; D.total = e.total; }
+  if (e.type === "replay") { const s = e.events.find((x) => x.type === "start"); D.running = true; D.total = s ? s.sites : 0; D.progress = e.events.filter((x) => x.type === "site-done").length; }
+  if (e.type === "finished" || e.type === "error") {
+    D.running = false;
+    if (e.type === "error") $("#runMsg").textContent = "Run stopped: " + e.message;
+    clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 800);
+  }
+  renderRunState();
+};
+
+/* ---------- KPIs ---------- */
+function renderKpis() {
+  const W = D.websites, live = D.tenders.filter((t) => t.live);
+  const processed = W.filter((w) => w.processed), failed = W.filter((w) => w.failed);
+  const discovered = processed.reduce((a, w) => a + (w.discovered || 0), 0);
+  const counted = processed.filter((w) => w.rejected != null);
+  const rejectedScan = counted.reduce((a, w) => a + (w.rejected || 0), 0);
+  const inRange = live.filter((t) => t.status === "Qualified").length;
+  const unknown = live.filter((t) => t.status === "Amount not found").length;
+  const out = live.filter(isOut).length;
+  const k = [
+    ["Websites processed", `${nf(processed.length)}<span class="muted" style="font-size:15px;font-weight:500"> / ${nf(W.length)}</span>`, `${nf(W.length - processed.length)} not yet processed`, ""],
+    ["Websites failed", nf(failed.length), "could not be scraped", failed.length ? "bad" : ""],
+    ["Tenders discovered", nf(discovered), "keyword-screened listings, latest check per site", ""],
+    ["Matching tenders", nf(inRange + unknown), `${nf(inRange)} in amount range · ${nf(unknown)} amount not published`, "good"],
+    ["Rejected – not relevant", counted.length ? nf(rejectedScan) : "—", counted.length < processed.length ? `dropped by keyword/AI check · counted on ${counted.length} of ${processed.length} sites (rest: next run)` : "dropped by keyword/AI check", ""],
+    ["Rejected – amount", nf(out), "relevant but outside amount range", ""],
+  ];
+  $("#kpis").innerHTML = k.map(([l, v, s, c]) => `<div class="kpi ${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+}
+
+/* ---------- keyword-wise ---------- */
+function renderKeywordWise() {
+  const live = D.tenders.filter((t) => t.live);
+  const rows = D.headings.map((h) => {
+    const ts = live.filter((t) => t.category === h.heading);
+    return { ...h, inRange: ts.filter((t) => t.status === "Qualified").length, unknown: ts.filter((t) => t.status === "Amount not found").length, out: ts.filter(isOut).length,
+             top: Object.entries(ts.filter((t) => !isOut(t)).reduce((m, t) => (m[t.keyword] = (m[t.keyword] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]).slice(0, 2) };
+  });
+  const other = live.filter((t) => !D.headings.some((h) => h.heading === t.category));
+  if (other.length) rows.push({ heading: "Other / custom search", range: "—", keywords: "", inRange: other.filter((t) => t.status === "Qualified").length, unknown: other.filter((t) => t.status === "Amount not found").length, out: other.filter(isOut).length, top: [] });
+  const max = Math.max(1, ...rows.map((r) => r.inRange + r.unknown));
+  $("#kwTable").innerHTML = `<thead><tr><th>Heading</th><th>Amount criteria</th><th style="min-width:160px">Matching</th><th class="num">In range</th><th class="num">No amount</th><th class="num">Out of range</th></tr></thead><tbody>` +
+    rows.map((r) => `<tr class="click" data-h="${esc(r.heading)}"><td><b>${esc(r.heading)}</b>${r.keywords ? `<div class="small muted">${r.keywords} keywords${r.top.length ? " · top: " + r.top.map(([k, n]) => esc(k) + " (" + n + ")").join(", ") : ""}</div>` : ""}</td>
+      <td class="small">${esc(r.range)}</td>
+      <td><div class="hbar"><div class="track"><i class="ok" style="width:${((r.inRange + r.unknown) / max) * 100}%"></i></div><b>${r.inRange + r.unknown}</b></div></td>
+      <td class="num">${r.inRange}</td><td class="num">${r.unknown}</td><td class="num muted">${r.out}</td></tr>`).join("") + "</tbody>";
+  $("#kwTable").querySelectorAll("tr[data-h]").forEach((tr) => tr.addEventListener("click", () => {
+    if (D.headings.some((h) => h.heading === tr.dataset.h)) { $("#fHeading").value = tr.dataset.h; fillKeywordOptions(); renderResults(); $("#resTable").scrollIntoView({ behavior:"smooth", block:"start" }); }
+  }));
+}
+
+/* ---------- amount-wise ---------- */
+function renderAmountWise() {
+  const live = D.tenders.filter((t) => t.live);
+  const b = [
+    ["Amount in range", live.filter((t) => t.status === "Qualified").length, "ok", "range"],
+    ["Amount not published (kept, not assumed)", live.filter((t) => t.status === "Amount not found").length, "warn", "unknown"],
+    ["Below minimum (rejected)", live.filter((t) => t.status === "Below threshold").length, "bad", "out"],
+    ["Above maximum (rejected)", live.filter((t) => t.status === "Above range").length, "bad", "out"],
+  ];
+  const max = Math.max(1, ...b.map((x) => x[1]));
+  $("#amtBuckets").innerHTML = b.map(([l, n, c, f]) => `<div class="brow" data-f="${f}" title="Show these tenders"><span>${l}</span><div class="track"><i class="${c}" style="width:${(n / max) * 100}%"></i></div><b>${n}</b></div>`).join("");
+  $("#amtBuckets").querySelectorAll("[data-f]").forEach((el) => el.addEventListener("click", () => { $("#fMatch").value = el.dataset.f; renderResults(); $("#resTable").scrollIntoView({ behavior:"smooth", block:"start" }); }));
+  const known = live.filter((t) => t.amountCrore != null && !isOut(t));
+  const bands = [["Under ₹1 Cr", 0, 1], ["₹1–10 Cr", 1, 10], ["₹10–50 Cr", 10, 50], ["₹50–100 Cr", 50, 100], ["Over ₹100 Cr", 100, Infinity]]
+    .map(([l, lo, hi]) => [l, known.filter((t) => t.amountCrore >= lo && t.amountCrore < hi).length]);
+  const bm = Math.max(1, ...bands.map((x) => x[1]));
+  $("#amtBands").innerHTML = known.length ? bands.map(([l, n]) => `<div class="brow"><span>${l}</span><div class="track"><i style="width:${(n / bm) * 100}%"></i></div><b>${n}</b></div>`).join("")
+    : '<div class="small muted">No matching tender has a published amount yet.</div>';
+}
+
+/* ---------- results ---------- */
+function fillFilterOptions() {
+  const keep = (sel) => $(sel).value;
+  const h = keep("#fHeading"), s = keep("#fSite");
+  $("#fHeading").innerHTML = '<option value="">All headings</option>' + D.headings.map((x) => `<option>${esc(x.heading)}</option>`).join("");
+  const sites = [...new Set(D.tenders.map((t) => t.portal).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $("#fSite").innerHTML = '<option value="">All websites</option>' + sites.map((x) => `<option>${esc(x)}</option>`).join("");
+  $("#fHeading").value = h; $("#fSite").value = s;
+  fillKeywordOptions();
+}
+function fillKeywordOptions() {
+  const cur = $("#fKeyword").value, h = $("#fHeading").value;
+  const kws = [...new Set(D.tenders.filter((t) => !h || t.category === h).map((t) => t.keyword).filter(Boolean))].sort();
+  $("#fKeyword").innerHTML = '<option value="">All keywords</option>' + kws.map((x) => `<option>${esc(x)}</option>`).join("");
+  if (kws.includes(cur)) $("#fKeyword").value = cur;
+}
+function filtered() {
+  const q = $("#fQ").value.trim().toLowerCase(), h = $("#fHeading").value, kw = $("#fKeyword").value, site = $("#fSite").value;
+  const min = $("#fMin").value === "" ? null : Number($("#fMin").value), max = $("#fMax").value === "" ? null : Number($("#fMax").value);
+  const cf = $("#fCf").value, ct = $("#fCt").value, m = $("#fMatch").value, closed = $("#fClosed").checked;
+  return D.tenders.filter((t) => {
+    if (!closed && !t.live) return false;
+    if (m === "match" && isOut(t)) return false;
+    if (m === "range" && t.status !== "Qualified") return false;
+    if (m === "unknown" && t.status !== "Amount not found") return false;
+    if (m === "out" && !isOut(t)) return false;
+    if (h && t.category !== h) return false;
+    if (kw && t.keyword !== kw) return false;
+    if (site && t.portal !== site) return false;
+    if ((min != null || max != null) && t.amountCrore == null) return false;
+    if (min != null && t.amountCrore < min) return false;
+    if (max != null && t.amountCrore > max) return false;
+    if (cf && (!t.closingDay || t.closingDay < cf)) return false;
+    if (ct && (!t.closingDay || t.closingDay > ct)) return false;
+    if (q && !`${t.title} ${t.tender_id || ""} ${t.reference_no || ""} ${t.organization} ${t.portal}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+function renderResults() {
+  const list = filtered();
+  const val = (t) => sortKey === "amountCrore" ? (t.amountCrore ?? -1) : sortKey === "closingDay" ? (t.closingDay || "9999") : String(t[sortKey] ?? "").toLowerCase();
+  list.sort((a, b) => (val(a) > val(b) ? 1 : val(a) < val(b) ? -1 : 0) * sortDir);
+  shownKeys = list.map((t) => t.key);
+  $("#resCount").textContent = `${nf(list.length)} shown`;
+  $("#export").disabled = !list.length;
+  const th = (k, l, c = "") => `<th data-sort="${k}" class="${c}">${l}${sortKey === k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`;
+  $("#resTable").innerHTML = `<thead><tr>${th("title", "Tender title")}${th("tender_id", "Tender ID")}${th("organization", "Organization")}${th("keyword", "Matched keyword")}${th("amountCrore", "Tender amount", "num")}${th("closingDay", "Closing date")}${th("portal", "Source website")}<th>Link</th></tr></thead><tbody>` +
+    (list.length ? list.slice(0, 1000).map((t) => {
+      const [sl, sc] = STATUS[t.status] || [t.status, ""];
+      return `<tr class="click" data-k="${esc(t.key)}">
+        <td style="min-width:280px"><div class="clamp">${esc(t.title)}</div>${t.live ? "" : ' <span class="pill">Closed</span>'}</td>
+        <td class="small" style="white-space:nowrap">${esc(t.tender_id || t.reference_no || "—")}</td>
+        <td class="small" style="min-width:160px"><div class="clamp">${esc(t.organization)}</div></td>
+        <td class="small" style="min-width:140px">${esc(t.keyword)}<div class="muted">${esc(t.category)}</div></td>
+        <td class="num">${t.amountCrore != null ? cr(t) : ""}<div><span class="pill ${sc}">${sl}</span></div></td>
+        <td class="small" style="white-space:nowrap">${esc(t.closing_date || "—")}</td>
+        <td class="small">${esc(t.portal)}</td>
+        <td>${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open ↗</a>` : '<span class="muted small">no link</span>'}</td></tr>`;
+    }).join("") + (list.length > 1000 ? `<tr><td colspan="8" class="muted small">Showing first 1,000 – narrow the filters or export all ${nf(list.length)}.</td></tr>` : "")
+    : `<tr><td colspan="8"><div class="empty">No tenders match these filters.</div></td></tr>`) + "</tbody>";
+  $("#resTable").querySelectorAll("th[data-sort]").forEach((el) => el.addEventListener("click", () => { const k = el.dataset.sort; sortDir = sortKey === k ? -sortDir : 1; sortKey = k; renderResults(); }));
+  $("#resTable").querySelectorAll("tr[data-k]").forEach((tr) => tr.addEventListener("click", () => openTender(tr.dataset.k)));
+}
+["#fQ", "#fMin", "#fMax"].forEach((s) => $(s).addEventListener("input", renderResults));
+["#fKeyword", "#fSite", "#fCf", "#fCt", "#fMatch", "#fClosed"].forEach((s) => $(s).addEventListener("change", renderResults));
+$("#fHeading").addEventListener("change", () => { fillKeywordOptions(); renderResults(); });
+$("#fReset").addEventListener("click", () => {
+  ["#fQ", "#fMin", "#fMax", "#fCf", "#fCt", "#fHeading", "#fKeyword", "#fSite"].forEach((s) => ($(s).value = ""));
+  $("#fMatch").value = "match"; $("#fClosed").checked = false; fillKeywordOptions(); renderResults();
+});
+$("#export").addEventListener("click", async () => {
+  $("#export").disabled = true;
+  try {
+    const r = await fetch("/api/export", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ keys: shownKeys }) });
+    if (!r.ok) throw new Error((await r.json()).error || "Export failed");
+    const blob = await r.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `matching-tenders_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { alert(e.message); }
+  $("#export").disabled = false;
+});
+
+function openTender(key) {
+  const t = D.tenders.find((x) => x.key === key); if (!t) return;
+  const [sl, sc] = STATUS[t.status] || [t.status, ""];
+  const row = (l, v) => v == null || v === "" ? "" : `<dt>${l}</dt><dd>${v}</dd>`;
+  const link = (u) => u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : "";
+  $("#dlgBody").innerHTML = `<h3>${esc(t.title)}</h3>
+    <div class="small muted">${esc(t.organization)}</div>
+    <dl>
+      ${row("Tender ID", esc(t.tender_id))}${row("Reference no.", esc(t.reference_no))}
+      ${row("Heading / keyword", esc(t.category) + " · " + esc(t.keyword))}
+      ${row("Tender amount", t.amountCrore != null ? `${cr(t)} <span class="muted">(₹${nf(t.amountInr)})</span>` : '<span class="muted">Not published on the portal</span>')}
+      ${row("Amount text", esc(t.amount_text))}
+      ${row("Amount criteria", esc(rangeLabel(t.minCrore, t.maxCrore)) + ` <span class="pill ${sc}">${sl}</span>`)}
+      ${row("EMD", t.emd_inr != null ? "₹" + nf(t.emd_inr) : "")}
+      ${row("Published", esc(t.published_date))}${row("Closing date", esc(t.closing_date))}${row("Opening date", esc(t.opening_date))}
+      ${row("State / location", esc([t.state, t.location].filter(Boolean).join(" · ")))}
+      ${row("Source website", esc(t.portal) + (t.classification ? ` <span class="muted">(${esc(t.classification)})</span>` : ""))}
+      ${row("Direct tender link", link(t.link))}${row("Page scraped", t.source !== t.link ? link(t.source) : "")}
+      ${row("Search on portal", link(t.search_url))}
+      ${row("Why it matched", esc(t.reason))}${row("AI relevance", t.relevance != null ? t.relevance + " / 100" : "")}
+      ${row("First found", when(t.firstSeen))}
+    </dl>
+    <div class="acts">
+      ${t.portal_url ? `<a class="btn" href="${esc(t.portal_url)}" target="_blank" rel="noopener">Open website ↗</a>` : ""}
+      ${t.link ? `<a class="btn primary" href="${esc(t.link)}" target="_blank" rel="noopener">Open tender ↗</a>` : ""}
+      <button class="btn" onclick="document.getElementById('dlg').close()">Close</button>
+    </div>`;
+  $("#dlg").showModal();
+}
+$("#dlg").addEventListener("click", (e) => { if (e.target.id === "dlg") e.target.close(); });
+
+/* ---------- website status ---------- */
+function siteState(w) { return !w.processed ? "none" : w.failed ? "failed" : (w.matched || 0) > 0 ? "matches" : "ok"; }
+function renderSites() {
+  const counts = { all: D.websites.length, failed: 0, matches: 0, ok: 0, none: 0 };
+  D.websites.forEach((w) => counts[siteState(w)]++);
+  const chips = [["all", "All"], ["matches", "With matches"], ["ok", "Scraped, no match"], ["failed", "Failed"], ["none", "Not processed"]];
+  $("#siteChips").innerHTML = chips.map(([k, l]) => `<button class="chip ${siteFilter === k ? "on" : ""}" data-f="${k}">${l} ${counts[k]}</button>`).join("");
+  $("#siteChips").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { siteFilter = b.dataset.f; renderSites(); }));
+  const q = $("#sQ").value.trim().toLowerCase();
+  const list = D.websites.filter((w) => (siteFilter === "all" || siteState(w) === siteFilter) && (!q || `${w.name} ${w.url}`.toLowerCase().includes(q)));
+  $("#siteCount").textContent = `${nf(list.length)} of ${nf(D.websites.length)}`;
+  const pill = (w) => { const s = siteState(w); return `<span class="pill ${s === "failed" ? "bad" : s === "matches" ? "ok" : s === "none" ? "" : ""}">${esc(w.status)}</span>`; };
+  $("#siteTable").innerHTML = `<thead><tr><th>Website</th><th>Classification</th><th>Status</th><th class="num">Discovered</th><th class="num">Matched</th><th class="num">Rejected</th><th>Last checked</th><th>Notes / error</th></tr></thead><tbody>` +
+    (list.length ? list.map((w) => `<tr><td style="min-width:200px"><b>${esc(w.name)}</b><div class="small"><a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.url.replace(/^https?:\/\//, "").slice(0, 60))}</a></div></td>
+      <td class="small">${esc(w.classification)}</td><td>${pill(w)}</td>
+      <td class="num">${w.discovered ?? "—"}</td><td class="num">${w.matched ?? "—"}</td><td class="num">${w.rejected ?? "—"}</td>
+      <td class="small" style="white-space:nowrap">${when(w.checkedAt)}</td>
+      <td class="small" style="min-width:260px;max-width:480px"><div class="clamp" title="${esc(w.note)}">${esc(w.note)}</div></td></tr>`).join("")
+    : `<tr><td colspan="8"><div class="empty">No websites in this group.</div></td></tr>`) + "</tbody>";
+}
+$("#sQ").addEventListener("input", renderSites);
+
+/* ---------- runs ---------- */
+function renderRuns() {
+  const R = D.runs || [];
+  $("#runTable").innerHTML = `<thead><tr><th>Finished</th><th>Type</th><th class="num">Websites</th><th class="num">Failed</th><th class="num">Discovered</th><th class="num">Matched</th><th class="num">Rejected</th><th class="num">New tenders</th><th>Report</th></tr></thead><tbody>` +
+    (R.length ? R.map((r) => `<tr><td class="small" style="white-space:nowrap">${when(r.finishedAt)}</td><td class="small">${esc(r.trigger)}</td>
+      <td class="num">${r.websites}</td><td class="num">${r.failed}</td><td class="num">${nf(r.discovered)}</td><td class="num">${r.matched == null ? "—" : nf(r.matched)}</td><td class="num">${r.rejected == null ? "—" : nf(r.rejected)}</td><td class="num">${r.newTenders}</td>
+      <td class="small">${r.file ? `<a href="/download/${encodeURIComponent(r.file)}">Excel</a>` : ""}</td></tr>`).join("")
+    : `<tr><td colspan="9"><div class="empty">No runs yet – press “Run all websites”.</div></td></tr>`) + "</tbody>";
+}
+
+load();
+setInterval(() => { if (!D || !D.running) load(); }, 5 * 60 * 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Coal & Ash Tenders</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#151a26; --muted:#677089; --line:#e4e7ef; --brand:#2f5bea; --brand-soft:#eaf0ff;
+          --green:#128c4a; --red:#d6334a; --chip:#f1f3f8; }
+  * { box-sizing:border-box; } [hidden] { display:none !important; }
+  body { margin:0; font:15px/1.5 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  a { color:inherit; text-decoration:none; }
+  button { font:inherit; cursor:pointer; }
+  /* top bar */
+  .strip { background:#0f7a55; color:#fff; text-align:center; font-size:13.5px; padding:7px 12px; }
+  .strip b { font-weight:600; } .strip button { margin-left:10px; background:#fff; color:#0f7a55; border:0; border-radius:6px; padding:3px 10px; font-weight:600; font-size:12.5px; }
+  .strip button:disabled { opacity:.6; cursor:default; }
+  header { background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:28px; padding:12px 32px; position:sticky; top:0; z-index:20; }
+  .logo { font-weight:800; font-size:22px; color:var(--brand); letter-spacing:-.02em; display:flex; align-items:center; gap:8px; }
+  .logo span { color:var(--ink); }
+  nav { display:flex; gap:6px; flex:1; }
+  nav button { background:none; border:0; padding:8px 14px; border-radius:8px; color:#2a3142; font-size:15px; }
+  nav button.on { background:var(--brand-soft); color:var(--brand); font-weight:600; }
+  nav button .n { font-size:11.5px; background:var(--chip); color:var(--muted); border-radius:99px; padding:1px 7px; margin-left:4px; }
+  nav button.on .n { background:#fff; color:var(--brand); }
+  header .right a { border:1px solid var(--line); border-radius:9px; padding:8px 14px; font-size:14px; color:var(--muted); }
+  /* layout */
+  .wrap { max-width:1440px; margin:0 auto; padding:22px 32px 60px; display:grid; grid-template-columns:330px 1fr; gap:28px; }
+  .titlebar { grid-column:1/-1; display:grid; grid-template-columns:330px 1fr; gap:28px; align-items:center; }
+  h1 { font-size:28px; margin:0; letter-spacing:-.02em; } h1 small { font-size:13px; font-weight:400; color:var(--muted); margin-left:8px; letter-spacing:0; }
+  .search { display:flex; gap:10px; }
+  .search .box { flex:1; display:flex; align-items:center; gap:10px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:0 16px; }
+  .search input { flex:1; border:0; outline:0; font:inherit; font-size:16px; padding:14px 0; background:none; }
+  .btn { border:1px solid var(--line); background:#fff; border-radius:10px; padding:9px 16px; display:inline-flex; align-items:center; gap:7px; color:#2a3142; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .btn.excel { background:#3fae6a; border-color:#3fae6a; color:#fff; }
+  /* filters */
+  aside { background:#fff; border:1px solid var(--line); border-radius:14px; align-self:start; position:sticky; top:84px; max-height:calc(100vh - 100px); overflow:auto; }
+  aside h3 { margin:0; padding:18px 22px 6px; font-size:17px; display:flex; justify-content:space-between; align-items:center; }
+  aside h3 button { border:0; background:none; color:var(--brand); font-size:13px; }
+  .sec { padding:12px 22px 16px; border-bottom:1px solid var(--line); }
+  .sec label.t { font-size:14px; font-weight:600; display:block; margin-bottom:8px; }
+  .kwrow { display:flex; gap:8px; } .kwrow input { flex:1; border:1px solid var(--line); border-radius:9px; padding:8px 12px; font:inherit; min-width:0; }
+  .kwrow button { background:#9db6f7; color:#fff; border:0; border-radius:9px; padding:0 14px; }
+  .kwrow button.ready { background:var(--brand); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .chip { background:var(--chip); border:1px solid transparent; border-radius:99px; padding:4px 12px; font-size:13.5px; color:#2a3142; }
+  .chip.on { background:var(--brand); color:#fff; }
+  .chip.x::after { content:" ×"; opacity:.7; }
+  .chk { display:flex; align-items:center; gap:8px; font-size:13.5px; color:var(--muted); margin-top:10px; }
+  .dtabs { display:flex; border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .dtabs button { flex:1; background:none; border:0; border-bottom:2px solid transparent; padding:8px; color:var(--muted); font-size:15px; }
+  .dtabs button.on { color:var(--brand); border-color:var(--brand); font-weight:600; }
+  .daterow { display:flex; gap:8px; margin-top:8px; align-items:center; font-size:13px; color:var(--muted); }
+  .daterow input { border:1px solid var(--line); border-radius:8px; padding:5px 8px; font:inherit; font-size:13px; }
+  .frow { display:flex; align-items:center; padding:14px 22px; border-bottom:1px solid var(--line); cursor:pointer; gap:6px; }
+  .frow:hover { background:#fafbfe; }
+  .frow b { font-weight:500; } .frow small { color:var(--muted); font-size:13px; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .frow .sel { color:var(--brand); font-size:13.5px; }
+  .frow.active small { color:var(--brand); font-weight:600; }
+  .opts { padding:4px 22px 14px; border-bottom:1px solid var(--line); background:#fafbfe; }
+  .opts input.q { width:100%; border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; font-size:13px; margin:6px 0; }
+  .opts .list { max-height:240px; overflow:auto; }
+  .opts label { display:flex; gap:8px; align-items:center; padding:4px 0; font-size:13.5px; cursor:pointer; }
+  .opts label span { flex:1; } .opts label em { font-style:normal; color:var(--muted); font-size:12px; }
+  .live { grid-column:1/-1; background:linear-gradient(180deg,#eef3ff,#fff); border:1px solid #c9d6ff; border-radius:14px; padding:14px 16px; }
+  .live .lt { font-weight:700; font-size:16px; margin-bottom:8px; } .live .lt small { font-weight:400; color:var(--muted); font-size:13px; }
+  .live .lrow { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .live input, .live select { border:1px solid var(--line); border-radius:9px; padding:9px 10px; font:inherit; font-size:14px; background:#fff; }
+  #gdKw { flex:1; min-width:260px; } #gdMin { width:90px; }
+  #gdWhat { font-size:13px; color:var(--muted); margin-top:8px; } #gdWhat:empty { display:none; }
+  #gdWhat b { color:var(--ink); } #gdWhat button { margin-left:8px; border:1px solid var(--line); background:#fff; border-radius:7px; padding:2px 10px; cursor:pointer; }
+  #gdGo:disabled { opacity:.6; cursor:default; }
+  .getdata { background:linear-gradient(180deg,#f3f7ff,#fff); }
+  .getdata p { margin:0 0 8px; font-size:12.5px; color:var(--muted); }
+  .getdata .row { display:flex; gap:8px; align-items:center; font-size:13px; margin-bottom:8px; flex-wrap:wrap; }
+  .getdata .row input, .getdata .row select { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; font-size:13px; background:#fff; }
+  .getdata .row input { width:80px; } .getdata .row select { flex:1; }
+  .getdata .go { width:100%; justify-content:center; }
+  .getdata .go:disabled { opacity:.6; cursor:default; }
+  .opts .amt { display:flex; gap:8px; align-items:center; font-size:13px; } .opts .amt input { width:90px; border:1px solid var(--line); border-radius:8px; padding:5px 8px; font:inherit; }
+  /* results */
+  .toolbar { display:flex; justify-content:flex-end; align-items:center; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  .toolbar .status { margin-right:auto; color:var(--muted); font-size:13.5px; }
+  .toolbar select { border:1px solid var(--line); border-radius:10px; padding:9px 12px; font:inherit; background:#fff; }
+  .grp { margin:18px 0 8px; font-size:15px; color:#123; border-bottom:2px solid #f08a24; padding-bottom:4px; }
+  .grp em { font-style:normal; font-size:12px; background:#f08a24; color:#fff; border-radius:10px; padding:1px 8px; margin-left:6px; }
+  .xlist { max-height:160px; overflow:auto; font-size:12px; margin:6px 0; border:1px solid #e3e7ee; border-radius:6px; }
+  .xlist div { display:flex; justify-content:space-between; gap:8px; padding:3px 8px; border-bottom:1px solid #f0f2f5; }
+  .xlist b { white-space:nowrap; color:#0a7a3e; }
+  .active-filters { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px 24px 14px; margin-bottom:14px; transition:box-shadow .15s; }
+  .card:hover { box-shadow:0 4px 18px rgba(30,45,90,.08); border-color:#cfd8f2; }
+  .card.rej { opacity:.55; }
+  .org { font-size:21px; font-weight:600; margin:0; letter-spacing:-.01em; }
+  .meta { display:flex; gap:12px; align-items:center; color:var(--muted); font-size:14px; margin:4px 0 8px; flex-wrap:wrap; }
+  .meta b { color:var(--ink); font-weight:600; }
+  .ttl { font-size:16.5px; margin:0 0 10px; color:#252c3b; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .tag { border:1px solid var(--line); border-radius:99px; padding:2px 11px; font-size:12.5px; color:#2a3142; text-transform:uppercase; letter-spacing:.01em; }
+  .tag.dark { background:#5a6070; color:#fff; border-color:#5a6070; text-transform:none; }
+  .tag.ok { background:#e6f6ec; color:#17733e; border-color:#c4e9d1; } .tag.warn { background:#fff6dd; color:#8a5a00; border-color:#f3e2ae; }
+  .tag.closed { background:#fde8eb; color:var(--red); border-color:#f6c7cf; }
+  .foot { border-top:1px solid var(--line); padding-top:12px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  .foot .docs { color:var(--muted); font-size:13.5px; display:flex; align-items:center; gap:5px; }
+  .foot .docs:hover { color:var(--brand); }
+  .foot .close { display:flex; align-items:center; gap:6px; font-size:16px; font-weight:500; }
+  .foot .close svg { color:var(--red); }
+  .foot .amt { font-weight:600; color:#17733e; }
+  .foot .acts { margin-left:auto; display:flex; gap:10px; }
+  .act { border:1px solid var(--line); background:#fff; border-radius:10px; padding:7px 16px; color:var(--brand); display:inline-flex; gap:6px; align-items:center; }
+  .act.share { background:#17914b; border-color:#17914b; color:#fff; }
+  .act.on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .act.rej.on { background:var(--red); border-color:var(--red); }
+  .note { background:#fffbea; border:1px solid #f3e6b0; border-radius:9px; padding:8px 12px; font-size:13.5px; margin:-2px 0 12px; white-space:pre-wrap; }
+  .empty { text-align:center; padding:70px 20px; color:var(--muted); background:#fff; border:1px dashed var(--line); border-radius:14px; }
+  .more { display:block; margin:18px auto; }
+  .bar { height:3px; background:#d7f0e4; } .bar div { height:100%; background:#fff; width:0; transition:width .4s; }
+  dialog { border:0; border-radius:14px; padding:22px; width:min(520px,92vw); box-shadow:0 20px 60px rgba(0,0,0,.2); }
+  dialog textarea { width:100%; min-height:140px; border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; }
+  dialog h4 { margin:0 0 4px; } dialog p { margin:0 0 12px; color:var(--muted); font-size:13.5px; }
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:10px 18px; border-radius:10px; font-size:14px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.show { opacity:1; }
+  @media (max-width:980px) { .wrap,.titlebar { grid-template-columns:1fr; } aside { position:static; max-height:none; } header { flex-wrap:wrap; padding:10px 16px; } .wrap { padding:16px; } }
+</style>
+</head>
+<body>
+<div class="strip" id="strip">Loading…</div>
+<div class="bar" id="bar" hidden><div></div></div>
+<header>
+  <a class="logo" href="/">
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V10l5 3V10l5 3V6l4 2v13"/></svg>
+    Coal&nbsp;<span>&amp; Ash Tenders</span></a>
+  <nav id="nav">
+    <button data-view="live" class="on">Live Tenders <span class="n" id="n-live">0</span></button>
+    <button data-view="results">Results / Closed <span class="n" id="n-results">0</span></button>
+    <button data-view="saved">Saved <span class="n" id="n-saved">0</span></button>
+    <button data-view="rejected">Rejected <span class="n" id="n-rejected">0</span></button>
+  </nav>
+  <div class="right"><a href="/dashboard.html">Dashboard</a> <a href="/scraper.html">Scraper console</a></div>
+</header>
+
+<div class="wrap">
+  <div class="live">
+    <div class="lt">🔎 Live tender search <small>— type your keyword and amount; the scraper searches <b>GeM first</b>, then state portals</small></div>
+    <div class="lrow">
+      <input id="gdKw" placeholder="Keyword(s), e.g. fly ash, coal transportation" />
+      <label>Min ₹ <input type="number" min="0" step="0.1" id="gdMin" placeholder="0"> Crore</label>
+      <select id="gdScope">
+        <option value="fast">GeM + CSPGCL (fast, 1–5 min)</option>
+        <option value="all">GeM + all state &amp; other portals (slow, needs OpenAI key)</option>
+      </select>
+      <button class="btn primary" id="gdGo">Search GeM live</button>
+    </div>
+    <div id="gdWhat"></div>
+  </div>
+  <div class="titlebar">
+    <h1 id="h1">Coal &amp; Ash Tenders <small id="count">0 results</small></h1>
+    <div class="search">
+      <div class="box">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#677089" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" autocomplete="off" spellcheck="false" placeholder="Search by keyword, portal, org, state or tender ID (e.g. CSPGCL, 2026/61, GEM/2026/B)" />
+      </div>
+      <button class="btn primary" id="go">Search</button>
+      <button class="btn excel" id="export" title="Download filtered list (Excel / CSV)">⬇ Excel</button>
+    </div>
+  </div>
+
+  <aside>
+    <h3>Filters <button id="reset">Clear all</button></h3>
+    <div class="sec">
+      <label class="t">Keywords</label>
+      <div class="kwrow"><input id="kw" placeholder="Add keyword…" /><button id="kwadd">Add</button></div>
+      <div class="chips" id="kwchips"></div>
+      <div class="chips" id="quick"></div>
+    </div>
+    <div class="sec">
+      <div class="dtabs"><button data-d="pub" class="on">📅 Published</button><button data-d="close">⏰ Closing</button></div>
+      <div class="chips" id="dchips"></div>
+      <div class="daterow" id="pick" hidden><input type="date" id="d1"> to <input type="date" id="d2"></div>
+    </div>
+    <div id="facets"></div>
+  </aside>
+
+  <section>
+    <div class="toolbar">
+      <span class="status" id="saveinfo"></span>
+      <button class="btn primary" id="savefilter">🔖 Save Filter</button>
+      <select id="sort">
+        <option value="prio">Sort: GeM first, then State portals</option>
+        <option value="pub">Sort: Latest</option>
+        <option value="closing">Sort: Closing soon</option>
+        <option value="amount">Sort: Amount (high → low)</option>
+        <option value="org">Sort: Organisation A–Z</option>
+      </select>
+    </div>
+    <div class="active-filters" id="active"></div>
+    <div id="list"></div>
+    <button class="btn more" id="more" hidden>Load more</button>
+  </section>
+</div>
+
+<dialog id="noteDlg">
+  <h4>Notes</h4><p id="noteFor"></p>
+  <textarea id="noteText" placeholder="e.g. Site visit on 10 Dec, EMD ready, ask Ramesh for rate…"></textarea>
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">
+    <button class="btn" onclick="noteDlg.close()">Cancel</button><button class="btn primary" id="noteSave">Save note</button>
+  </div>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+function localISO(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return localISO(d); };
+const fmtDay = (iso) => iso ? new Date(iso + "T00:00").toLocaleDateString("en-IN", { day:"numeric", month:"short", year:"numeric" }) : "—";
+const fmtShort = (iso) => iso ? new Date(iso + "T00:00").toLocaleDateString("en-IN", { day:"numeric", month:"short" }) : "—";
+const money = (t) => t.amountInr ? (t.amountInr >= 1e7 ? `₹${(t.amountInr/1e7).toFixed(2)} Cr` : `₹${(t.amountInr/1e5).toFixed(2)} L`) : (t.amount_text || "");
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1800); }
+
+const QUICK = ["fly ash", "pond ash", "bottom ash", "ash sale", "ash handling", "coal transportation", "coal supply", "OB removal", "loading"];
+const FACETS = [
+  { id:"portal", label:"Website (Excel)", all:"All websites", get:(t) => t.portal, excel:"sites" },
+  { id:"category", label:"Keyword group (Excel)", all:"All", get:(t) => t.category, excel:"headings" },
+  { id:"keyword", label:"Keyword (Excel)", all:"All", get:(t) => t.keyword, excel:"keywords" },
+  { id:"classification", label:"Portal Type", all:"All", get:(t) => t.classification },
+  { id:"state", label:"State", all:"All", get:(t) => t.state || "Not known" },
+  { id:"organization", label:"Organisation", all:"All", get:(t) => t.organization },
+  { id:"amount", label:"Tender Amount", all:"Any" },
+  { id:"status", label:"Value Status", all:"Any", get:(t) => t.status },
+];
+const DEFAULT = () => ({ view:"live", q:"", kws:[], dmode:"close", drange:"all", d1:"", d2:"", sel:{}, amin:"", amax:"", aunk:true, sort:"prio", xamt:true, v:3 });
+let F = JSON.parse(localStorage.getItem("cat_filter") || "null") || DEFAULT();
+F.view = "live";
+if (!F.sel) F.sel = {};
+// v2: show ALL tenders (no hidden "Below threshold") and list GeM first, then State portals
+if (F.v !== 3) {
+  if (F.v !== 2) { F.sel.status = []; F.sort = "prio"; }
+  F.xamt = true; F.v = 3; // default: each keyword's minimum amount from the Excel
+  if (localStorage.getItem("cat_filter")) localStorage.setItem("cat_filter", JSON.stringify(F));
+}
+const SHOW_ALL = 100000; // show every matching tender – no paging
+let RUNNING = false;
+let ALL = [], open = "portal", shown = SHOW_ALL, polling = null, OPTIONS = null;
+
+async function load() {
+  const [r, o] = await Promise.all([
+    fetch("/api/tenders").then((x) => x.json()),
+    OPTIONS ? Promise.resolve(OPTIONS) : fetch("/api/options").then((x) => x.json()).catch(() => null),
+  ]);
+  if (o) OPTIONS = o;
+  ALL = r.tenders;
+  RUNNING = !!r.running;
+  renderStrip(r);
+  render();
+  if (r.running && !polling) polling = setInterval(load, 8000);
+  if (!r.running && polling) { clearInterval(polling); polling = null; toast("Tender list updated"); }
+}
+function renderStrip(r) {
+  const s = r.schedule || {};
+  const last = s.lastRun ? new Date(s.lastRun).toLocaleString("en-IN", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" }) : "never";
+  const lr = s.lastResult || {};
+  let res = lr.status === "done" ? ` · ${lr.newTenders} new` + (lr.failed ? ` · ${lr.failed}/${lr.portals} portals failed` : "") : lr.status === "failed" ? " · last run failed: " + esc(lr.error || "") : "";
+  if (lr.keyError) res += ` · <b style="background:#d6334a;padding:1px 8px;border-radius:5px">OpenAI API key rejected – update OPENAI_API_KEY in .env</b>`;
+  const auto = s.time && s.time !== "off" ? `Daily full scan at <b>${s.time}</b>` : "Daily auto-update is off";
+  const kwEvery = s.refreshEveryHours > 0
+    ? ` · <b>24/7 keyword match</b> every ${s.refreshEveryHours}h (GeM + CSPGCL)`
+    : "";
+  const kwLast = s.lastRefreshAt
+    ? ` · Keyword refresh: <b>${new Date(s.lastRefreshAt).toLocaleString("en-IN", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" })}</b>`
+    : "";
+  const runningMsg = r.trigger === "custom"
+    ? `⏳ Getting data for your keywords… ${r.progress}/${r.total || "?"} portals done. Matching tenders appear automatically.`
+    : r.trigger === "keyword24x7"
+    ? `⏳ 24/7 keyword match running… ${r.progress}/${r.total || "?"} sources done. New tenders appear automatically.`
+    : `⏳ Searching all coal &amp; ash portals now… ${r.progress}/${r.total || "?"} portals done. New tenders appear automatically.`;
+  $("#strip").innerHTML = r.running
+    ? runningMsg
+    : `${auto}${kwEvery} · Last update: <b>${last}</b>${res}${kwLast} <button id="upd">Update now</button> <button id="kwupd">Keyword refresh</button>`;
+  const bar = $("#bar"); bar.hidden = !r.running; if (r.running) bar.firstElementChild.style.width = (r.total ? 100 * r.progress / r.total : 3) + "%";
+  const b = $("#upd"); if (b) b.onclick = async () => {
+    b.disabled = true;
+    const x = await fetch("/api/update-now", { method:"POST" });
+    if (!x.ok) toast((await x.json()).error || "Could not start"); else { toast("Full search started"); load(); }
+  };
+  const kb = $("#kwupd"); if (kb) kb.onclick = async () => {
+    kb.disabled = true;
+    const x = await fetch("/api/keyword-refresh", { method:"POST" });
+    if (!x.ok) toast((await x.json()).error || "Could not start"); else { toast("24/7 keyword refresh started (GeM + CSPGCL)"); load(); }
+  };
+}
+
+/* ---------- filtering ---------- */
+function inView(t, v) {
+  if (v === "saved") return t.saved;
+  if (v === "rejected") return t.rejected;
+  if (t.rejected) return false;
+  return v === "live" ? t.live : !t.live;
+}
+function dateOK(t) {
+  const day = F.dmode === "pub" ? t.publishedDay : t.closingDay;
+  if (F.drange === "all") return true;
+  if (!day) return false;
+  const T = localISO(new Date());
+  if (F.dmode === "pub") {
+    if (F.drange === "today") return day === T;
+    if (F.drange === "7") return day >= addDays(-7);
+    if (F.drange === "30") return day >= addDays(-30);
+  } else {
+    if (F.drange === "today") return day === T;
+    if (F.drange === "7") return day >= T && day <= addDays(7);
+    if (F.drange === "30") return day >= T && day <= addDays(30);
+  }
+  if (F.drange === "pick") return (!F.d1 || day >= F.d1) && (!F.d2 || day <= F.d2);
+  return true;
+}
+const hay = (t) =>
+  [t.title, t.organization, t.portal, t.state, t.location, t.category, t.heading, t.keyword, t.classification, t.reference_no, t.tender_id, t.amount_text, t.status, t.note, t.link]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+/** Strip punctuation so tender IDs like CEC/AU&PC/HTPS-KW/W/2026/61 match typed queries. */
+const compact = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+function matchesQuery(t, qRaw) {
+  const q = String(qRaw || "").trim().toLowerCase();
+  if (!q) return true;
+  const h = hay(t);
+  const hc = compact(h);
+  const qc = compact(q);
+  // Full phrase, or compact ID/org match (handles /, &, -, spaces)
+  if (h.includes(q) || (qc.length >= 3 && hc.includes(qc))) return true;
+  // All significant tokens must appear (either raw or compacted)
+  const tokens = q.split(/[\s,/|&_-]+/).map((w) => w.trim()).filter((w) => w.length >= 2);
+  if (!tokens.length) return hc.includes(qc);
+  return tokens.every((w) => h.includes(w) || hc.includes(compact(w)));
+}
+function filtered(skipFacet) {
+  const q = F.q.trim();
+  return ALL.filter((t) => {
+    if (!inView(t, F.view)) return false;
+    if (q && !matchesQuery(t, q)) return false;
+    const h = hay(t);
+    if (F.kws.length && !F.kws.some((k) => h.includes(k.toLowerCase()) || compact(h).includes(compact(k)))) return false;
+    if (!dateOK(t)) return false;
+    for (const f of FACETS) {
+      if (f.id === skipFacet) continue;
+      if (f.id === "amount") {
+        const cr = t.amountInr ? t.amountInr / 1e7 : null;
+        if (F.xamt && cr != null && cr < minFor(t)) return false; // Excel minimum for this keyword (no-amount tenders are kept)
+        if ((F.amin !== "" || F.amax !== "") && cr == null) { if (F.aunk === false) return false; continue; } // GeM never shows value
+        if (F.amin !== "" && cr < +F.amin) return false;
+        if (F.amax !== "" && cr > +F.amax) return false;
+        continue;
+      }
+      const s = F.sel[f.id];
+      if (s && s.length && !s.includes(f.get(t))) return false;
+    }
+    return true;
+  });
+}
+/** Minimum amount (Crore) for a tender's keyword group, from the keywords Excel. */
+function minFor(t) {
+  const h = OPTIONS && (OPTIONS.headings || []).find((x) => x.heading === t.category);
+  return Number(h ? h.minCrore : t.minCrore) || 0;
+}
+/** Every option from the Excel for a filter, so websites / keywords with 0 tenders are listed too. */
+function excelOptions(f) {
+  if (!OPTIONS) return [];
+  if (f.excel === "sites") return (OPTIONS.sites || []).map((x) => x.name);
+  if (f.excel === "headings") return (OPTIONS.headings || []).map((x) => x.heading);
+  if (f.excel === "keywords") return [...new Set((OPTIONS.headings || []).flatMap((x) => x.keywords || []))];
+  return [];
+}
+const siteInfo = (name) => OPTIONS && (OPTIONS.sites || []).find((x) => x.name === name);
+const sitePrio = (name) => { const x = siteInfo(name); return prio(x ? { portal:x.name, link:x.url, classification:x.classification } : { portal:name }); };
+/** Portal priority: 0 GeM, 1 State portals, 2 Central PSU, 3 Central Govt, 4 others */
+const GROUPS = ["GeM Portal", "State Government Portals", "Central PSU Portals", "Central Government Portals", "Other Portals (Private / Aggregators)"];
+function prio(t) {
+  if (/\bgem\b|bidplus/i.test(`${t.portal || ""} ${t.link || ""}`)) return 0;
+  const c = String(t.classification || "").toLowerCase();
+  if (c.startsWith("state")) return 1;
+  if (c.includes("psu")) return 2;
+  if (c.startsWith("central")) return 3;
+  return 4;
+}
+function sorted(list) {
+  const latest = (a, b) => (b.publishedDay || "").localeCompare(a.publishedDay || "") || (b.firstSeen || "").localeCompare(a.firstSeen || "");
+  const by = {
+    prio: (a, b) => prio(a) - prio(b) || latest(a, b),
+    pub: (a, b) => (b.publishedDay || "").localeCompare(a.publishedDay || "") || (b.firstSeen || "").localeCompare(a.firstSeen || ""),
+    closing: (a, b) => (a.closingDay || "9999").localeCompare(b.closingDay || "9999"),
+    amount: (a, b) => (b.amountInr || 0) - (a.amountInr || 0),
+    org: (a, b) => (a.organization || "").localeCompare(b.organization || ""),
+  }[F.sort];
+  return list.sort(by);
+}
+
+/* ---------- rendering ---------- */
+function render() {
+  localStorage.setItem("cat_filter_last", JSON.stringify(F));
+  document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.view === F.view));
+  for (const v of ["live", "results", "saved", "rejected"]) $("#n-" + v).textContent = ALL.filter((t) => inView(t, v)).length;
+  $("#h1").firstChild.textContent = { live:"Live Coal & Ash Tenders ", results:"Results / Closed Tenders ", saved:"Saved Tenders ", rejected:"Rejected Tenders " }[F.view];
+  // Don't clobber the search box while the user is typing
+  if (document.activeElement !== $("#q")) $("#q").value = F.q;
+  $("#sort").value = F.sort;
+  $("#kwchips").innerHTML = F.kws.map((k, i) => `<button class="chip on x" data-i="${i}">${esc(k)}</button>`).join("");
+  const headingKws = OPTIONS ? [...new Set((OPTIONS.headings || []).flatMap((h) => h.keywords || []))] : [];
+  const quick = [...QUICK, ...headingKws.filter((k) => String(k).length >= 4 && String(k).length <= 28)].filter((k, i, a) => a.findIndex((x) => x.toLowerCase() === String(k).toLowerCase()) === i);
+  $("#quick").innerHTML = quick.filter((k) => !F.kws.includes(k)).slice(0, 24).map((k) => `<button class="chip" data-k="${esc(k)}">+ ${esc(k)}</button>`).join("");
+  document.querySelectorAll(".dtabs button").forEach((b) => b.classList.toggle("on", b.dataset.d === F.dmode));
+  const dl = F.dmode === "pub" ? [["today","Today"],["7","Last 7 Days"],["30","Last 1 Month"],["pick","📅 Pick Date"],["all","All"]]
+                               : [["today","Today"],["7","Next 7 Days"],["30","Next 1 Month"],["pick","📅 Pick Date"],["all","All"]];
+  $("#dchips").innerHTML = dl.map(([v, l]) => `<button class="chip ${F.drange === v ? "on" : ""}" data-r="${v}">${l}</button>`).join("");
+  $("#pick").hidden = F.drange !== "pick"; $("#d1").value = F.d1; $("#d2").value = F.d2;
+  renderGetData();
+  renderFacets();
+  const list = sorted(filtered());
+  $("#count").textContent = `${list.length} result${list.length === 1 ? "" : "s"}`;
+  renderActive();
+  const page = list.slice(0, shown);
+  const withHeads = (arr) => F.sort !== "prio" ? arr.map(card).join("") : arr.map((t, i) => {
+    const g = prio(t);
+    const head = i === 0 || prio(arr[i - 1]) !== g
+      ? `<h3 class="grp">${GROUPS[g]} <em>${list.filter((x) => prio(x) === g).length}</em></h3>` : "";
+    return head + card(t);
+  }).join("");
+  $("#list").innerHTML = list.length ? withHeads(page)
+    : `<div class="empty"><b>No tenders match these filters.</b><br>Try “All” dates, clear a filter, or press <b>Update now</b> to fetch today's tenders.</div>`;
+  $("#more").hidden = list.length <= shown;
+  $("#more").textContent = `Load more (${list.length - shown} more)`;
+}
+/** Keywords for "Get data": the keyword chips, else the search box text. */
+const gdKeywords = () => { const v = ($("#gdKw") || {}).value || ""; return v.split(",").map((k) => k.trim()).filter((k) => k.length >= 3); };
+function renderGetData() {
+  $("#gdWhat").innerHTML = F.liveSearch
+    ? `Showing results for <b>${F.liveSearch.keywords.map(esc).join(", ")}</b>${+F.liveSearch.min ? ` · min <b>₹${esc(F.liveSearch.min)} Cr</b> (tenders with no amount, like GeM, are kept)` : " · any amount"}${RUNNING ? " · ⏳ scraper still searching, new tenders appear automatically" : ""}<button id="gdClear">Show all tenders</button>`
+    : "";
+  if (document.activeElement !== $("#gdMin") && F.liveSearch) $("#gdMin").value = F.liveSearch.min || "";
+  if (document.activeElement !== $("#gdKw") && F.liveSearch && !$("#gdKw").value) $("#gdKw").value = F.liveSearch.keywords.join(", ");
+  $("#gdGo").disabled = RUNNING;
+  $("#gdGo").textContent = RUNNING ? "⏳ Search running…" : "Search GeM live";
+  const c = $("#gdClear"); if (c) c.onclick = () => { F.liveSearch = null; F.kws = []; F.amin = ""; F.xamt = true; $("#gdKw").value = ""; $("#gdMin").value = ""; render(); };
+}
+function renderFacets() {
+  $("#facets").innerHTML = FACETS.map((f) => {
+    let summary, active;
+    if (f.id === "amount") { active = F.amin !== "" || F.amax !== "" || F.xamt; summary = F.amin !== "" || F.amax !== "" ? `${F.amin || 0} – ${F.amax || "∞"} Cr` : F.xamt ? "Excel minimum per keyword" : f.all; }
+    else { const s = F.sel[f.id] || []; active = s.length > 0; summary = active ? (s.length === 1 ? s[0] : `${s.length} selected`) : f.all; }
+    let body = "";
+    if (open === f.id) {
+      if (f.id === "amount") body = `<div class="opts"><div class="amt">₹ <input type="number" step="0.1" id="amin" placeholder="Min" value="${esc(F.amin)}"> to <input type="number" step="0.1" id="amax" placeholder="Max" value="${esc(F.amax)}"> Crore</div>
+        <div class="chips">${[["","1"],["1","5"],["5","10"],["10",""]].map(([a,b]) => `<button class="chip" data-amt="${a}|${b}">${a||0}${b ? "–"+b : "+"} Cr</button>`).join("")}</div>
+        <label class="chk"><input type="checkbox" id="xamt" ${F.xamt ? "checked" : ""}> Use the minimum amount from the Excel for each keyword (default)</label>
+        <div class="xlist">${(OPTIONS && OPTIONS.headings || []).map((h) => `<div><span>${esc(h.heading)}</span><b>${h.minCrore ? "≥ ₹" + h.minCrore + " Cr" : "any"}</b></div>`).join("")}</div>
+        <label class="chk"><input type="checkbox" id="aunk" ${F.aunk !== false ? "checked" : ""}> Also show tenders with no amount (GeM never publishes value)</label></div>`;
+      else {
+        const counts = {};
+        filtered(f.id).forEach((t) => { const v = f.get(t); if (v) counts[v] = (counts[v] || 0) + 1; });
+        (F.sel[f.id] || []).forEach((v) => (counts[v] = counts[v] || 0));
+        excelOptions(f).forEach((v) => (counts[v] = counts[v] || 0));
+        let opts = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        if (f.excel === "sites") opts.sort((a, b) => sitePrio(a[0]) - sitePrio(b[0]) || b[1] - a[1] || a[0].localeCompare(b[0]));
+        const extra = (v) => {
+          if (f.excel === "sites") { const x = siteInfo(v); return x ? ` <small>· ${esc(x.classification)}</small>` : ""; }
+          if (f.excel === "headings") { const h = (OPTIONS.headings || []).find((x) => x.heading === v); return h && h.minCrore ? ` <small>· ≥ ₹${h.minCrore} Cr</small>` : ""; }
+          return "";
+        };
+        body = `<div class="opts">${opts.length > 8 ? `<input class="q" placeholder="Search ${f.label.toLowerCase()}…" data-fq="${f.id}">` : ""}<div class="list">${
+          opts.map(([v, n]) => `<label data-v="${esc(v.toLowerCase())}"><input type="checkbox" data-f="${f.id}" value="${esc(v)}" ${(F.sel[f.id] || []).includes(v) ? "checked" : ""}><span>${esc(v)}${extra(v)}</span><em>${n}</em></label>`).join("") || "<em>No options</em>"
+        }</div></div>`;
+      }
+    }
+    return `<div class="frow ${active ? "active" : ""}" data-open="${f.id}"><b>${f.label}</b><small>${esc(summary)}</small><span class="sel">${open === f.id ? "Close ⌃" : "Select ›"}</span></div>${body}`;
+  }).join("");
+}
+function renderActive() {
+  const pills = [];
+  if (F.q.trim()) pills.push(["q", "Search: " + F.q.trim()]);
+  F.kws.forEach((k) => pills.push(["kw:" + k, "Keyword: " + k]));
+  if (F.drange !== "all") pills.push(["date", `${F.dmode === "pub" ? "Published" : "Closing"}: ${{ today:"Today", "7": F.dmode === "pub" ? "Last 7 days" : "Next 7 days", "30": F.dmode === "pub" ? "Last month" : "Next month", pick:`${F.d1 || "…"} → ${F.d2 || "…"}` }[F.drange]}`]);
+  for (const f of FACETS) (F.sel[f.id] || []).forEach((v) => pills.push([`sel:${f.id}:${v}`, `${f.label}: ${v}`]));
+  if (F.amin !== "" || F.amax !== "") pills.push(["amt", `Amount: ${F.amin || 0}–${F.amax || "∞"} Cr`]);
+  if (F.xamt) pills.push(["xamt", "Amount: Excel minimum per keyword"]);
+  $("#active").innerHTML = pills.map(([k, l]) => `<button class="chip on x" data-rm="${esc(k)}">${esc(l)}</button>`).join("");
+}
+const IC = {
+  pin:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s7-7.5 7-12a7 7 0 1 0-14 0c0 4.5 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+  cal:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  doc:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
+};
+function card(t) {
+  const statusTag = t.status === "Qualified" ? '<span class="tag ok">Above min value</span>' : t.status === "Below threshold" ? '<span class="tag">Below min value</span>' : "";
+  const minTag = minFor(t) ? `<span class="tag">Excel min ₹${esc(minFor(t))} Cr</span>` : "";
+  const closingLeft = t.closingDay ? Math.round((new Date(t.closingDay + "T00:00") - new Date(localISO(new Date()) + "T00:00")) / 864e5) : null;
+  const closeTxt = t.closingDay ? fmtShort(t.closingDay) + (t.live && closingLeft != null && closingLeft <= 3 ? ` <small style="color:var(--red);font-size:12.5px">(${closingLeft <= 0 ? "today" : closingLeft + "d left"})</small>` : "") : "Closing date not given";
+  return `<article class="card ${t.rejected && F.view !== "rejected" ? "rej" : ""}">
+    <h2 class="org">${esc(t.organization)}</h2>
+    <div class="meta">${t.state ? `<span>${IC.pin} ${esc(t.state)}${t.location && !t.state.includes(t.location) ? ", " + esc(t.location) : ""}</span> ·` : t.location ? `<span>${IC.pin} ${esc(t.location)}</span> ·` : ""}
+      <span>${IC.cal} <b>Published</b> ${t.published_date ? fmtDay(t.publishedDay) : (t.publishedDay ? fmtDay(t.publishedDay) : "date not given")}</span>
+      ${t.reference_no ? `· <span title="Reference / Tender ID">#${esc(t.tender_id || t.reference_no)}</span>` : ""}</div>
+    <p class="ttl">${esc(t.title)}</p>
+    <div class="tags"><span class="tag dark">${esc(t.portal)}</span><span class="tag">${esc(t.category)}</span><span class="tag">${esc(t.keyword)}</span>${t.classification ? `<span class="tag">${esc(t.classification)}</span>` : ""}${statusTag}${minTag}${!t.live ? '<span class="tag closed">Closed</span>' : ""}</div>
+    ${t.note ? `<div class="note">📝 ${esc(t.note)}</div>` : ""}
+    <div class="foot">
+      <a class="docs" href="${esc(t.link)}" target="_blank" rel="noopener">${IC.doc} Refer Docs</a> ·
+      <span class="close" title="Closing date">${IC.cal} ${closeTxt}</span>
+      ${money(t) ? `<span class="amt">${esc(money(t))}</span>` : ""}
+      <span class="acts">
+        <button class="act" data-note="${esc(t.key)}">✎ Notes</button>
+        <button class="act share" data-share="${esc(t.key)}">Share</button>
+        <button class="act rej ${t.rejected ? "on" : ""}" data-rej="${esc(t.key)}">✕ ${t.rejected ? "Rejected" : "Reject"}</button>
+        <button class="act ${t.saved ? "on" : ""}" data-save="${esc(t.key)}">🔖 ${t.saved ? "Saved" : "Save"}</button>
+      </span>
+    </div></article>`;
+}
+
+/* ---------- actions ---------- */
+async function act(key, patch) {
+  const r = await (await fetch("/api/tenders/action", { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ key, ...patch }) })).json();
+  const t = ALL.find((x) => x.key === key); Object.assign(t, { saved:r.saved, rejected:r.rejected, note:r.note || "" });
+  render();
+}
+const byKey = (k) => ALL.find((t) => t.key === k);
+document.addEventListener("click", (e) => {
+  const el = e.target.closest("button,[data-open]"); if (!el) return;
+  const d = el.dataset;
+  if (d.view) { F.view = d.view; shown = SHOW_ALL; render(); }
+  else if (d.save) { const t = byKey(d.save); act(d.save, { saved: !t.saved }); toast(t.saved ? "Removed from Saved" : "Saved"); }
+  else if (d.rej) { const t = byKey(d.rej); act(d.rej, { rejected: !t.rejected }); toast(t.rejected ? "Restored" : "Rejected – moved to Rejected tab"); }
+  else if (d.note) { const t = byKey(d.note); $("#noteFor").textContent = t.title.slice(0, 140); $("#noteText").value = t.note; $("#noteSave").dataset.key = t.key; $("#noteDlg").showModal(); }
+  else if (d.share) {
+    const t = byKey(d.share);
+    const txt = `*${t.organization}*\n${t.title}\nState: ${t.state || "-"} | Closing: ${t.closing_date || "-"}${money(t) ? " | Value: " + money(t) : ""}\nRef: ${t.tender_id || t.reference_no || "-"}\n${t.link}`;
+    window.open("https://wa.me/?text=" + encodeURIComponent(txt), "_blank");
+  }
+  else if (d.r) { F.drange = d.r; shown = SHOW_ALL; render(); }
+  else if (d.d) { F.dmode = d.d; F.drange = "all"; render(); }
+  else if (d.k) { F.kws.push(d.k); render(); }
+  else if (d.i !== undefined && el.closest("#kwchips")) { F.kws.splice(+d.i, 1); render(); }
+  else if (d.open) { open = open === d.open ? null : d.open; renderFacets(); }
+  else if (d.amt) { [F.amin, F.amax] = d.amt.split("|"); render(); }
+  else if (d.rm) {
+    const k = d.rm;
+    if (k === "q") { F.q = ""; $("#q").value = ""; }
+    else if (k.startsWith("kw:")) F.kws = F.kws.filter((x) => x !== k.slice(3));
+    else if (k === "date") F.drange = "all";
+    else if (k === "amt") F.amin = F.amax = "";
+    else if (k === "xamt") F.xamt = false;
+    else { const [, f, ...v] = k.split(":"); F.sel[f] = (F.sel[f] || []).filter((x) => x !== v.join(":")); }
+    render();
+  }
+});
+document.addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.f) { const f = el.dataset.f; const s = new Set(F.sel[f] || []); el.checked ? s.add(el.value) : s.delete(el.value); F.sel[f] = [...s]; shown = SHOW_ALL; render(); }
+  if (el.id === "amin" || el.id === "amax") { F[el.id] = el.value; render(); }
+  if (el.id === "aunk") { F.aunk = el.checked; render(); }
+  if (el.id === "xamt") { F.xamt = el.checked; render(); }
+  if (el.id === "d1" || el.id === "d2") { F[el.id] = el.value; render(); }
+  if (el.id === "sort") { F.sort = el.value; render(); }
+});
+document.addEventListener("input", (e) => {
+  const el = e.target;
+  if (el.dataset.fq) { const q = el.value.toLowerCase(); el.parentElement.querySelectorAll("label").forEach((l) => (l.hidden = !l.dataset.v.includes(q))); }
+  if (el.id === "kw") $("#kwadd").classList.toggle("ready", !!el.value.trim());
+});
+const addKw = () => { const v = $("#kw").value.trim(); if (v && !F.kws.includes(v)) F.kws.push(v); $("#kw").value = ""; $("#kwadd").classList.remove("ready"); render(); };
+$("#kwadd").onclick = addKw; $("#kw").onkeydown = (e) => e.key === "Enter" && addKw();
+let searchTimer = null;
+const search = (immediate) => {
+  F.q = $("#q").value;
+  shown = SHOW_ALL;
+  if (immediate) return render();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(render, 120);
+};
+$("#go").onclick = () => search(true);
+$("#q").onkeydown = (e) => {
+  if (e.key === "Enter") { e.preventDefault(); search(true); }
+  if (e.key === "Escape") { $("#q").value = ""; search(true); }
+};
+$("#q").oninput = () => search(false);
+// Keep cursor in the box; search as you type
+$("#gdKw").onkeydown = (e) => { if (e.key === "Enter") $("#gdGo").click(); };
+$("#gdGo").onclick = async () => {
+  const keywords = gdKeywords();
+  if (!keywords.length) return toast("Type a keyword first (3+ letters)");
+  const min = $("#gdMin").value;
+  // Show only this search: your keyword + your amount (Excel amounts and other filters switched off)
+  F.liveSearch = { keywords, min };
+  F.kws = keywords; F.amin = min; F.amax = ""; F.aunk = true; F.xamt = false;
+  F.q = ""; $("#q").value = ""; F.sel = {}; F.view = "live"; F.drange = "all"; F.sort = "prio"; shown = SHOW_ALL;
+  $("#gdGo").disabled = true;
+  const x = await fetch("/api/get-data", { method:"POST", headers:{ "Content-Type":"application/json" },
+    body: JSON.stringify({ keywords, minCrore: min, scope: $("#gdScope").value }) });
+  const j = await x.json().catch(() => ({}));
+  if (!x.ok) { toast(j.error || "Could not start"); render(); return; }
+  toast(`Searching GeM for ${j.keywords.join(", ")}…`);
+  render(); load();
+};
+$("#more").onclick = () => { shown = SHOW_ALL; render(); };
+$("#reset").onclick = () => { const v = F.view; F = DEFAULT(); F.view = v; open = null; render(); };
+$("#noteSave").onclick = () => { act($("#noteSave").dataset.key, { note: $("#noteText").value }); $("#noteDlg").close(); toast("Note saved"); };
+$("#savefilter").onclick = () => { localStorage.setItem("cat_filter", JSON.stringify(F)); $("#saveinfo").textContent = "✓ Filter saved – opens like this next time"; toast("Filter saved"); };
+if (localStorage.getItem("cat_filter")) $("#saveinfo").textContent = "Using your saved filter";
+$("#export").onclick = () => {
+  const list = sorted(filtered());
+  const cols = [["Organisation","organization"],["Title","title"],["State","state"],["Location","location"],["Published","publishedDay"],["Closing","closing_date"],["Amount (₹)","amountInr"],["EMD (₹)","emd_inr"],["Category","category"],["Keyword","keyword"],["Portal","portal"],["Portal Type","classification"],["Reference / Tender ID","reference_no"],["Link","link"],["Saved","saved"],["Notes","note"]];
+  const csv = [cols.map((c) => c[0]), ...list.map((t) => cols.map((c) => t[c[1]] ?? ""))].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type:"text/csv" }));
+  a.download = `coal-ash-tenders_${localISO(new Date())}.csv`; a.click();
+};
+load();
+</script>
+</body>
+</html>

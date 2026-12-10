@@ -3,7 +3,7 @@ import path from "path";
 import { Router } from "express";
 import { db } from "../db";
 import { repoRoot } from "../utils/root";
-import { tenderMatchBase } from "./tendermatch";
+import { tenderMatchTendersList } from "../services/tendermatch-embed";
 import { IGNORE_REASONS } from "../services/actions";
 
 /**
@@ -73,10 +73,8 @@ function hostOf(url: string | null | undefined) {
 let cached: { at: number; tenders: TmTender[] } | null = null;
 async function tenderMatchTenders(fresh = false): Promise<TmTender[]> {
   if (!fresh && cached && Date.now() - cached.at < 30_000) return cached.tenders;
-  const response = await fetch(new URL("api/dashboard", tenderMatchBase()), { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new Error(`TenderMatch answered ${response.status}.`);
-  const data = (await response.json()) as { tenders?: TmTender[] };
-  cached = { at: Date.now(), tenders: data.tenders ?? [] };
+  const tenders = (await tenderMatchTendersList()) as TmTender[];
+  cached = { at: Date.now(), tenders: tenders ?? [] };
   return cached.tenders;
 }
 

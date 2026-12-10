@@ -72,7 +72,7 @@ steps:
       - --max-instances=10
       - --timeout=3600
       - --set-secrets=DB_PASSWORD=coal-ash-db-password:latest,SESSION_SECRET=coal-ash-session-secret:latest
-      - --set-env-vars=NODE_ENV=production,HOST=0.0.0.0,DB_NAME=${_DB_NAME},DB_USER=${_DB_USER},INSTANCE_CONNECTION_NAME=${_SQL_INSTANCE},STORAGE_BACKEND=gcs,GCS_BUCKET=${_DOCS_BUCKET},GCS_PREFIX=coal-ash-docs/,AUTO_DB_SETUP=true,AUTO_DB_SEED=true,DEMO_LOGIN_HINT=true
+      - --set-env-vars=NODE_ENV=production,HOST=0.0.0.0,DB_NAME=${_DB_NAME},DB_USER=${_DB_USER},INSTANCE_CONNECTION_NAME=${_SQL_INSTANCE},STORAGE_BACKEND=gcs,GCS_BUCKET=${_DOCS_BUCKET},GCS_PREFIX=coal-ash-docs/,AUTO_DB_SETUP=true,AUTO_DB_SEED=true,DEMO_LOGIN_HINT=true,TENDERMATCH_USE_BROWSER=never
 
   # 5) Point public URLs at the live service (OCR + email links)
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk

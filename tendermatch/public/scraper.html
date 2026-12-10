@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI Tender Scraper</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2230; --muted:#6b7385; --line:#e3e6ec; --brand:#e8590c; --brand-ink:#fff;
+          --ok:#e3f6e8; --ok-ink:#1e7a3a; --warn:#fff4d6; --warn-ink:#8a5a00; --low:#eef0f3; --low-ink:#5b6270; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header .sub { color:var(--muted); font-size:13px; }
+  main { padding:20px 24px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
+  .grid { display:grid; grid-template-columns: 1fr 1.4fr 1fr; gap:16px; }
+  @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  label.chk { display:flex; gap:8px; align-items:center; padding:3px 0; cursor:pointer; }
+  label.chk small { color:var(--muted); margin-left:auto; }
+  input[type=text], input[type=number] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:7px; font:inherit; }
+  .field { margin-bottom:10px; } .field > span { display:block; font-size:12px; color:var(--muted); margin-bottom:4px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); padding:8px 14px; border-radius:7px; cursor:pointer; }
+  button.primary { background:var(--brand); border-color:var(--brand); color:var(--brand-ink); font-weight:600; padding:10px 22px; }
+  button:disabled { opacity:.55; cursor:not-allowed; }
+  .progress { height:8px; background:var(--low); border-radius:99px; overflow:hidden; flex:1; min-width:200px; }
+  .progress > div { height:100%; width:0; background:var(--brand); transition:width .3s; }
+  #log { max-height:140px; overflow:auto; font:12px/1.5 ui-monospace,Menlo,monospace; color:var(--muted); margin-top:10px; white-space:pre-wrap; }
+  .stats { display:flex; gap:12px; flex-wrap:wrap; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 16px; min-width:140px; }
+  .stat b { display:block; font-size:22px; }
+  .stat span { color:var(--muted); font-size:12px; }
+  .chips button { border-radius:99px; padding:5px 12px; }
+  .chips button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .tablewrap { overflow:auto; max-height:70vh; border:1px solid var(--line); border-radius:8px; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { position:sticky; top:0; background:#fafbfc; font-weight:600; cursor:pointer; white-space:nowrap; z-index:1; }
+  td.num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  td.title { min-width:320px; max-width:520px; }
+  tr:hover td { background:#fcfcfd; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .Qualified { background:var(--ok); color:var(--ok-ink); }
+  .Amount { background:var(--warn); color:var(--warn-ink); }
+  .Below { background:var(--low); color:var(--low-ink); }
+  .muted { color:var(--muted); } .small { font-size:12px; }
+  a { color:#1b5fd1; }
+  details.kw { margin:0 0 6px 26px; font-size:12px; color:var(--muted); }
+  details.kw summary { cursor:pointer; }
+  .tag { display:inline-block; background:var(--low); border-radius:6px; padding:1px 7px; margin:2px 3px 0 0; color:var(--ink); }
+  .copy { font-size:11px; padding:1px 6px; margin-left:4px; }
+  .empty { padding:40px; text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Tender Scraper</h1>
+  <span class="sub">Government portals → keyword filter → AI check &amp; amount extraction</span> <a href="/" style="margin-left:auto">← Coal &amp; Ash Tenders</a>
+</header>
+<main>
+  <div class="grid">
+    <div class="card">
+      <h2>Portals</h2>
+      <div id="classes"></div>
+      <div id="fixedLinks" class="small" style="margin-top:8px"></div>
+      <div class="field" style="margin-top:10px"><span>Only portals matching (name / URL)</span><input id="site" type="text" placeholder="e.g. gem, coalindia, nic, ntpc (optional)" /></div>
+      <div class="field"><span>Max portals (blank = all)</span><input id="limit" type="number" min="1" placeholder="all" /></div>
+    </div>
+    <div class="card">
+      <h2>Keyword Headings (min amount)</h2>
+      <div id="headings"></div>
+      <div class="row small" style="margin-top:6px"><button id="allH" type="button">All</button><button id="noneH" type="button">None</button></div>
+    </div>
+    <div class="card">
+      <h2>Extra Search Keywords</h2>
+      <div class="field"><span>Comma separated (optional)</span><input id="extra" type="text" placeholder="e.g. gypsum, limestone transportation" /></div>
+      <div class="field"><span>Min amount for extra keywords (Cr)</span><input id="extraMin" type="number" min="0" step="0.5" value="0" /></div>
+      <div class="field"><span>Published from / to</span><div class="row"><input id="pubFrom" type="date" /><input id="pubTo" type="date" /></div></div>
+      <div class="field"><span>Closing from / to</span><div class="row"><input id="closeFrom" type="date" /><input id="closeTo" type="date" /></div></div>
+      <label class="chk small" title="Normally items already checked in earlier searches are skipped"><input type="checkbox" id="recheck"/> Re-check items already searched</label>
+      <button id="run" class="primary" type="button">🔍 Search Tenders</button>
+      <p class="muted small">Each search shows only <b>new</b> tenders. Tenders found before are kept under “All saved”.</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <b id="status">Ready</b>
+      <div class="progress"><div id="bar"></div></div>
+      <span id="count" class="muted"></span>
+      <a id="download" style="display:none">⬇ Download Excel</a>
+    </div>
+    <div id="log"></div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:10px">
+      <div class="row" style="gap:16px">
+        <div class="chips row" id="views"></div>
+        <div class="chips row" id="chips"></div>
+      </div>
+      <input id="q" type="text" placeholder="Filter results…" style="max-width:300px" />
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th data-k="status">Status</th><th data-k="heading">Heading</th><th data-k="title">Tender</th>
+          <th data-k="amountCrore">Amount (Cr)</th><th data-k="minCrore">Min (Cr)</th><th data-k="published_date">Published</th><th data-k="closing_date">Closing</th>
+          <th data-k="organization">Organization</th><th data-k="portal">Portal</th><th data-k="keyword">Keyword</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="muted small">NIC portal tender links expire with the portal session. If a tender link fails, copy its Tender ID and use "search on portal".</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><h2>Site Log</h2>
+      <div class="row"><span id="failCount" class="muted small"></span><button id="retry" type="button" style="display:none">↻ Retry failed portals</button></div></div>
+    <div class="tablewrap" style="max-height:40vh">
+      <table><thead><tr><th>Portal</th><th>Class</th><th>Result</th><th>Link searched</th><th>Original link (Excel)</th><th>Blocks</th><th>Keyword hits</th><th>New</th><th>Note / reason</th></tr></thead>
+      <tbody id="siteRows"></tbody></table>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+let tenders = [], siteLog = [], filter = "All", sortK = "status", sortDir = 1;
+let newTenders = [], savedTenders = [], view = "new";
+const statusOrder = { "Qualified":0, "Amount not found":1, "Below threshold":2 };
+
+async function init() {
+  const o = await (await fetch("/api/options")).json();
+  $("#classes").innerHTML = Object.entries(o.classes).map(([c, n]) =>
+    `<label class="chk"><input type="checkbox" name="cls" value="${esc(c)}" ${o.defaultClasses.includes(c) ? "checked" : ""}/> ${esc(c)} <small>${n}</small></label>`).join("");
+  $("#headings").innerHTML = o.headings.map((h) =>
+    `<label class="chk"><input type="checkbox" name="hd" value="${esc(h.heading)}" checked/> ${esc(h.heading)} <small>&gt; ${h.minCrore} Cr · ${h.count} kw</small></label>
+     <details class="kw"><summary>Show ${h.count} keywords</summary><div>${h.keywords.map((k) => `<span class="tag">${esc(k)}</span>`).join("")}</div></details>`).join("")
+    + `<p class="muted small">All ${o.headings.reduce((a, h) => a + h.count, 0)} keywords of the ticked headings are searched on every portal (and on GeM search).</p>`;
+  const fixed = o.sites.filter((s) => s.originalUrl);
+  if (fixed.length) $("#fixedLinks").innerHTML = `<details><summary>${fixed.length} portal links corrected to their tender pages</summary>` +
+    fixed.map((s) => `<div class="small">${esc(s.name)}: <span class="muted">${esc(s.originalUrl)}</span> → <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></div>`).join("") + `</details>`;
+  $("#allH").onclick = () => document.querySelectorAll("[name=hd]").forEach((c) => (c.checked = true));
+  $("#noneH").onclick = () => document.querySelectorAll("[name=hd]").forEach((c) => (c.checked = false));
+
+  const r = await (await fetch("/api/results")).json();
+  newTenders = r.tenders || []; savedTenders = r.saved || []; siteLog = r.siteLog || [];
+  if (!newTenders.length && savedTenders.length && !r.running) view = "saved";
+  if (r.file) showDownload(r.file);
+  if (r.running) setRunning(true);
+  render();
+  listen();
+}
+
+function listen() {
+  const es = new EventSource("/api/events");
+  es.onmessage = (m) => {
+    const e = JSON.parse(m.data);
+    if (e.type === "replay") return e.events.forEach(handle);
+    handle(e);
+  };
+}
+
+let total = 0;
+function handle(e) {
+  if (e.type === "start") { total = e.sites; newTenders = []; view = "new"; siteLog = []; $("#log").textContent = ""; log(`Searching ${e.sites} portals with ${e.keywords} keywords…`); setRunning(true); render(); }
+  if (e.type === "site-start") log(`→ ${e.site}`);
+  if (e.type === "site-done") {
+    siteLog.push(e.log); newTenders.push(...e.tenders);
+    $("#bar").style.width = (100 * e.done / e.total) + "%";
+    $("#count").textContent = `${e.done} / ${e.total} portals`;
+    log(`✓ ${e.log.name}: ${e.log.result}${e.tenders.length ? " (" + e.tenders.length + ")" : ""}${e.log.note ? " – " + e.log.note : ""}`);
+    render();
+  }
+  if (e.type === "finished") { newTenders = e.tenders; savedTenders = e.saved || savedTenders; siteLog = e.siteLog; setRunning(false); $("#status").textContent = newTenders.length ? `Done – ${newTenders.length} NEW tenders` : "Done – no new tenders since last search"; showDownload(e.file); render(); }
+  if (e.type === "error") { setRunning(false); $("#status").textContent = "Error: " + e.message; }
+}
+
+function log(t) { const l = $("#log"); l.textContent += t + "\n"; l.scrollTop = l.scrollHeight; }
+function setRunning(on) { $("#run").disabled = on; if (on) { $("#status").textContent = "Searching…"; $("#download").style.display = "none"; } }
+function showDownload(f) { const a = $("#download"); a.href = "/download/" + encodeURIComponent(f); a.style.display = ""; }
+
+$("#run").onclick = async () => {
+  const body = {
+    classes: [...document.querySelectorAll("[name=cls]:checked")].map((c) => c.value),
+    headings: [...document.querySelectorAll("[name=hd]:checked")].map((c) => c.value),
+    site: $("#site").value.trim() || undefined,
+    limit: $("#limit").value || undefined,
+    extraKeywords: $("#extra").value.split(",").map((s) => s.trim()).filter(Boolean),
+    customMinCrore: $("#extraMin").value,
+    publishedFrom: $("#pubFrom").value || undefined,
+    publishedTo: $("#pubTo").value || undefined,
+    closingFrom: $("#closeFrom").value || undefined,
+    closingTo: $("#closeTo").value || undefined,
+    recheck: $("#recheck").checked,
+  };
+  if (!body.classes.length) return alert("Select at least one portal type");
+  if (!body.headings.length && !body.extraKeywords.length) return alert("Select a heading or enter keywords");
+  $("#bar").style.width = "0"; $("#count").textContent = "";
+  const r = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) alert((await r.json()).error);
+};
+
+$("#q").oninput = render;
+document.querySelectorAll("th[data-k]").forEach((th) => (th.onclick = () => {
+  const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === "amountCrore" ? -1 : 1); sortK = k; render();
+}));
+
+const fmtCr = (v) => v == null ? "–" : v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const fmtInr = (v) => v == null ? "" : "₹ " + Math.round(v).toLocaleString("en-IN");
+
+function render() {
+  tenders = view === "new" ? newTenders : savedTenders;
+  $("#views").innerHTML = [["new", `New this search (${newTenders.length})`], ["saved", `All saved (${savedTenders.length})`]].map(([v, l]) =>
+    `<button class="${view === v ? "on" : ""}" data-v="${v}">${l}</button>`).join("");
+  $("#views").querySelectorAll("button").forEach((b) => (b.onclick = () => { view = b.dataset.v; filter = "All"; render(); }));
+  const counts = { All: tenders.length };
+  tenders.forEach((t) => (counts[t.status] = (counts[t.status] || 0) + 1));
+  $("#stats").innerHTML = [
+    ["New this search", newTenders.length], ["All saved tenders", savedTenders.length], ["Qualified (≥ min amount)", counts["Qualified"] || 0],
+    ["Amount not found", counts["Amount not found"] || 0], ["Below threshold", counts["Below threshold"] || 0],
+    ["Portals scanned", siteLog.length],
+  ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+
+  $("#chips").innerHTML = ["All", "Qualified", "Amount not found", "Below threshold"].map((s) =>
+    `<button class="${filter === s ? "on" : ""}" data-s="${s}">${s} (${counts[s] || 0})</button>`).join("");
+  $("#chips").querySelectorAll("button").forEach((b) => (b.onclick = () => { filter = b.dataset.s; render(); }));
+
+  const q = $("#q").value.toLowerCase();
+  let rows = tenders.filter((t) => (filter === "All" || t.status === filter) &&
+    (!q || JSON.stringify(t).toLowerCase().includes(q)));
+  rows.sort((a, b) => {
+    let x = a[sortK], y = b[sortK];
+    if (sortK === "status") { x = statusOrder[x]; y = statusOrder[y]; if (x === y) return (b.amountCrore || 0) - (a.amountCrore || 0); }
+    if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
+  });
+
+  $("#rows").innerHTML = rows.length ? rows.map((t) => `<tr>
+    <td><span class="badge ${t.status.split(" ")[0]}">${esc(t.status)}</span></td>
+    <td>${esc(t.heading)}</td>
+    <td class="title">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.title)}</a>` : esc(t.title)}
+      <div class="muted small">${esc(t.reference_no || "")}${t.location ? " · " + esc(t.location) : ""}</div>
+      ${t.tender_id ? `<div class="small">Tender ID: <b>${esc(t.tender_id)}</b><button class="copy" data-copy="${esc(t.tender_id)}">copy</button>
+        ${t.search_url ? ` · <a href="${esc(t.search_url)}" target="_blank" rel="noopener">search on portal ↗</a>` : ""}</div>` : ""}
+      ${t.reason ? `<div class="muted small">AI${t.relevance != null ? " " + t.relevance + "%" : ""}: ${esc(t.reason)}</div>` : ""}
+      ${view === "saved" && t.firstSeen ? `<div class="muted small">First found: ${esc(new Date(t.firstSeen).toLocaleString("en-IN"))}</div>` : ""}</td>
+    <td class="num"><b>${fmtCr(t.amountCrore)}</b><div class="muted small">${fmtInr(t.amountInr)}</div></td>
+    <td class="num">${esc(t.minCrore)}</td>
+    <td>${esc(t.published_date || "–")}</td>
+    <td>${esc(t.closing_date || "–")}</td>
+    <td>${esc(t.organization || "")}</td>
+    <td>${t.portal_url ? `<a href="${esc(t.portal_url)}" target="_blank" rel="noopener">${esc(t.portal)}</a>` : esc(t.portal)}<div class="muted small">${esc(t.classification)}</div></td>
+    <td class="small">${esc(t.keyword)}</td>
+  </tr>`).join("") : `<tr><td colspan="10" class="empty">No tenders yet – choose options and click <b>Search Tenders</b>.</td></tr>`;
+
+  document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); b.textContent = "copied"; }));
+  const isFail = (s) => /fail|error/i.test(s.result || "");
+  const sorted = [...siteLog].sort((a, b) => isFail(b) - isFail(a));
+  $("#siteRows").innerHTML = sorted.map((s) => `<tr style="${isFail(s) ? "background:#fff1f0" : ""}">
+    <td>${esc(s.name)}</td><td>${esc(s.classification)}</td>
+    <td><b style="color:${isFail(s) ? "#c0392b" : "inherit"}">${esc(s.result)}</b></td>
+    <td class="small"><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url)}</a></td>
+    <td class="small">${s.originalUrl ? `<a href="${esc(s.originalUrl)}" target="_blank" rel="noopener">${esc(s.originalUrl)}</a> <span class="muted">(corrected)</span>` : '<span class="muted">same</span>'}</td>
+    <td class="num">${s.blocks ?? ""}</td><td class="num">${s.hits ?? ""}</td><td class="num">${s.relevant ?? ""}</td>
+    <td class="small muted">${esc(s.note)}${s.error && s.error !== s.note ? `<div title="${esc(s.error)}">tech: ${esc(String(s.error).slice(0, 80))}</div>` : ""}</td></tr>`).join("");
+  const failed = siteLog.filter(isFail);
+  $("#failCount").textContent = failed.length ? `${failed.length} portals failed` : "";
+  $("#retry").style.display = failed.length ? "" : "none";
+  $("#retry").onclick = async () => {
+    const r = await fetch("/api/scrape", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ urls: failed.map((s) => s.url), headings: [...document.querySelectorAll("[name=hd]:checked")].map((c) => c.value) }) });
+    if (!r.ok) alert((await r.json()).error);
+  };
+}
+
+init();
+</script>
+</body>
+</html>
