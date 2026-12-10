@@ -1046,14 +1046,15 @@ export async function submitForRelevance(actor: Actor, taskId: string, confirmed
   if (relevance) await notifyTasks(task.tenderId, [relevance], calendar);
 }
 
-/** Sales people belong on Sales input, never on the open Relevance review task. */
+/**
+ * Keeps open Relevance on the current reviewers (Ranjana, Vishesh, Sundaralingam for Ash…):
+ * drops Sales people (they belong on Sales input) and adds anyone newly listed in team routing.
+ */
 async function stripSalesFromRelevance(task: { id: string; stage: string; status: string; assigneeIds: string; tenderId: string }, tender: { businessLine?: string | null; fields?: { fieldKey: string; extractedValue?: string; correctedValue?: string; correctedAt?: Date | string | null }[] }) {
   if (task.stage !== "RELEVANCE" || !OPEN_TASK.includes(task.status)) return task;
   const ids = parseIds(task.assigneeIds);
-  if (!ids.length) return task;
-  const people = await db.user.findMany({ where: { id: { in: ids } } });
+  const people = ids.length ? await db.user.findMany({ where: { id: { in: ids } } }) : [];
   const salesIds = new Set(people.filter((user: { role: string }) => user.role === "SALES").map((user: { id: string }) => user.id));
-  if (!salesIds.size) return task;
   const kept = ids.filter((id) => !salesIds.has(id));
   const reviewers = await ownersFor("RELEVANCE", tender, "REVIEWER");
   const next = [...new Set([...kept, ...reviewers])];
@@ -1064,7 +1065,7 @@ async function stripSalesFromRelevance(task: { id: string; stage: string; status
   return { ...task, assigneeIds };
 }
 
-/** Puts reviewers back on open Relevance steps that were wrongly given to Sales. */
+/** Puts the current relevance reviewers on open Relevance steps (and removes Sales if they were added by mistake). */
 export async function repairRelevanceAssignees(tenderId: string) {
   const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { fields: true } });
   if (!tender) return;

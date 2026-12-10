@@ -57,7 +57,7 @@ type Route = string[] | Record<BusinessLine, string[]>;
 /** Stage owners from the responsibility list. Sales input is routed by state below. */
 const ROUTES: Record<string, Route> = {
   DATA_VALIDATION: { ASH: [PRASANTH, LOKESH, RANJANA, SUNDAR], COAL: [ADITYA] },
-  RELEVANCE: { ASH: [RANJANA, VISHESH], COAL: [ADITYA] },
+  RELEVANCE: { ASH: [RANJANA, VISHESH, SUNDAR], COAL: [ADITYA] },
   EMD_CLARIFICATION: [RANJANA],
   EMD_BG: [KRISHNA, SURYA],
   EMD_EXEMPTION: [KRISHNA, SURYA],
@@ -208,4 +208,35 @@ export async function assignOpenSaleRelevance() {
     moved += 1;
   }
   if (moved) console.log(`[team] ${moved} sale relevance review${moved === 1 ? "" : "s"} assigned to Harshvardhan Dugar`);
+}
+
+/** Adds anyone newly listed for Relevance (e.g. Sundaralingam) onto open Ash/Coal relevance tasks. SALE tenders stay with Harshvardhan. */
+export async function ensureOpenRelevanceReviewers() {
+  const fields = await db.tenderField.findMany({ where: { fieldKey: "tender_category" } });
+  const sale = new Set(fields.filter((field) => tenderType({ fields: [field] }).toUpperCase() === "SALE").map((field) => field.tenderId as string));
+  const tasks = await db.workflowTask.findMany({
+    where: { stage: "RELEVANCE", status: { in: [...OPEN_TASK] } },
+    include: { tender: { include: { fields: true } } },
+  });
+  let updated = 0;
+  for (const task of tasks) {
+    if (sale.has(task.tenderId)) continue;
+    const reviewers = await ownersFor("RELEVANCE", task.tender, "REVIEWER");
+    if (!reviewers.length) continue;
+    const current = (() => {
+      try {
+        return JSON.parse(task.assigneeIds || "[]") as string[];
+      } catch {
+        return [] as string[];
+      }
+    })();
+    const next = [...new Set([...current, ...reviewers])];
+    if (next.length === current.length && next.every((id, i) => id === current[i])) continue;
+    // Keep a stable order: existing assignees first, then any newly added reviewers.
+    const assigneeIds = JSON.stringify(next);
+    if (assigneeIds === task.assigneeIds) continue;
+    await db.workflowTask.update({ where: { id: task.id }, data: { assigneeIds } });
+    updated += 1;
+  }
+  if (updated) console.log(`[team] ${updated} open relevance review${updated === 1 ? "" : "s"} updated with current reviewers`);
 }

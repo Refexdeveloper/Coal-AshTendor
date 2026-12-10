@@ -253,7 +253,7 @@ async function main() {
       });
     };
     if (plan.overall === "DATA_VALIDATION_REQUIRED") await task("MAIN", "DATA_VALIDATION", "Validate extracted fields", ids("coordinator"));
-    if (plan.overall === "PENDING_RELEVANCE") await task("MAIN", "RELEVANCE", "Relevance review", ids("vishesh", "ranjana"));
+    if (plan.overall === "PENDING_RELEVANCE") await task("MAIN", "RELEVANCE", "Relevance review", ids("vishesh", "ranjana", "sundarlingam"));
     if (plan.overall === "APPROVED_IN_PROGRESS") {
       if (plan.costing === "PENDING_DEPT") await task("COSTING", "DEPT_APPROVAL", "Department Head approval", ids("depthead"));
       else await task("COSTING", "DRAFT_COSTING", "Draft costing", ids("sundarlingam"), "IN_PROGRESS");
