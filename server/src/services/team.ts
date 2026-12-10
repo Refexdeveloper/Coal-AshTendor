@@ -88,6 +88,9 @@ export const SALES_BY_STATE: { state: string; match: RegExp; emails: string[] }[
 
 const ALL_SALES = [...new Set(SALES_BY_STATE.flatMap((row) => row.emails))];
 
+/** Also shown in Relevance “Assign Sales person” (Vishesh is DEPT_HEAD, not SALES). */
+export const SALES_ASSIGN_EXTRA_EMAILS = [VISHESH];
+
 /** Reads Ash or Coal from the notice text. Coal wins only when it is mentioned more often than ash. */
 export function detectLine(text: string): BusinessLine {
   const coal = (text.match(/\bcoal\b/gi) ?? []).length;

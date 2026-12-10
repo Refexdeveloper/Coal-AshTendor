@@ -139,9 +139,12 @@ function recordRun(run) {
   writeJson(SITE_STATUS(), st);
   const runs = readJson(RUNS(), []);
   const sum = (f) => (run.siteLog.some((l) => l[f] != null) ? run.siteLog.reduce((a, l) => a + (Number(l[f]) || 0), 0) : null);
+  const websites = run.siteLog.length;
+  const failed = run.siteLog.filter(isFailed).length;
+  const withMatches = run.siteLog.filter((l) => (Number(l.matched) || 0) > 0 || /tenders found|new tenders found/i.test(l.result || "")).length;
   runs.unshift({
     id: run.id, trigger: run.trigger || "manual", startedAt: run.startedAt, finishedAt: run.finishedAt,
-    websites: run.siteLog.length, failed: run.siteLog.filter(isFailed).length,
+    websites, failed, withMatches, noMatch: Math.max(0, websites - failed - withMatches),
     discovered: sum("discovered"), matched: sum("matched"), rejected: sum("rejected"), newTenders: run.newTenders, file: run.file,
   });
   runs.sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)));

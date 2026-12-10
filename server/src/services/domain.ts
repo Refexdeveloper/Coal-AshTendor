@@ -6,7 +6,7 @@ import { NOT_FOUND, TENDER_FIELDS } from "../utils/fields";
 import { allowedUpload, deleteStored, pagesFromBuffer, sha256, storeFile } from "./files";
 import { extractUploadedFile, overlayHits } from "./ocr";
 import { CLOSED_OVERALL, CREATOR_ROLES, EDITOR_ROLES, MANAGER_ROLES, OPEN_TASK, STAGE as STAGE_NAME, WORKABLE } from "../utils/labels";
-import { BUSINESS_LINES, detectLine, ownersFor, type BusinessLine } from "./team";
+import { BUSINESS_LINES, detectLine, ownersFor, SALES_ASSIGN_EXTRA_EMAILS, type BusinessLine } from "./team";
 import { emailsFor, isStepAction, mailOcrResult, notifyAddresses, notifyStepMoved, retryFailedMail } from "./notify";
 import { phonesFor, queueWhatsApp, retryFailedWhatsApp } from "./whatsapp";
 
@@ -1114,8 +1114,12 @@ export async function decideRelevance(actor: Actor, taskId: string, decision: "A
   }
 
   if (!salesOwnerId.trim()) throw new WorkflowError("Choose the Sales person for this tender before approving.");
-  const salesPerson = await db.user.findFirst({ where: { id: salesOwnerId.trim(), role: "SALES", active: true } });
-  if (!salesPerson) throw new WorkflowError("Choose an active Sales Team person for this tender.");
+  const salesPerson = await db.user.findFirst({ where: { id: salesOwnerId.trim(), active: true } });
+  const salesOk =
+    salesPerson &&
+    (salesPerson.role === "SALES" ||
+      SALES_ASSIGN_EXTRA_EMAILS.some((email) => email.toLowerCase() === salesPerson.email.toLowerCase()));
+  if (!salesOk || !salesPerson) throw new WorkflowError("Choose an active Sales person for this tender.");
   const kind = classifyEmd(task.tender.fields);
   // An ISB / surety bond still starts at the requirement check. Ranjana confirms it, and that opens instrument preparation.
   const plan = kind === "ISB" ? EMD_PLAN.UNCLEAR : EMD_PLAN[kind];
@@ -2478,6 +2482,7 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
       overallStatus,
       bidStatus: "NOT_YET_SUBMITTED",
       deadlineMissed: false,
+      lateBidAllowed: true,
       closedAt: null,
       closureReason: "",
     },
@@ -2487,9 +2492,9 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
       where: {
         tenderId,
         status: "CANCELLED",
-        updatedAt: { gte: new Date(closedAt.getTime() - 2 * 60 * 1000), lte: new Date(closedAt.getTime() + 2 * 60 * 1000) },
+        updatedAt: { gte: new Date(closedAt.getTime() - 30 * 60 * 1000), lte: new Date(closedAt.getTime() + 30 * 60 * 1000) },
       },
-      data: { status: "NOT_STARTED" },
+      data: { status: "IN_PROGRESS", completedAt: null, completedById: "" },
     });
   }
   await db.workflowTask.updateMany({
@@ -2504,6 +2509,7 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
     entity: "Tender",
     detail: `Bid end date extended to ${formatWhen(tender.bidSubmissionEnd, (await getCalendar()).timeZone)}. The tender is open again.`,
   });
+  await repairRelevanceAssignees(tenderId);
   if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
   return true;
 }
@@ -2511,6 +2517,8 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
 async function markMissed(tenderId: string, source: string) {
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender || CLOSED_OVERALL.includes(tender.overallStatus)) return;
+  // Team already said they participated — keep Relevance / costing open past the portal clock.
+  if (tender.lateBidAllowed) return;
   if (["BID_SUBMITTED_EVIDENCE_PENDING", "BID_SUBMITTED_EVIDENCE_RECORDED"].includes(tender.bidStatus)) return;
   if (!tender.bidSubmissionEnd || tender.bidSubmissionEnd.getTime() > Date.now()) return;
   const calendar = await getCalendar();
@@ -2572,6 +2580,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
           overallStatus: "NOT_BID_DEADLINE_MISSED",
           bidStatus: "NOT_BID_DEADLINE_MISSED",
           deadlineMissed: true,
+          lateBidAllowed: false,
           closedAt: tender.closedAt ?? new Date(),
           closureReason: reason,
         },
@@ -2596,6 +2605,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
         : "DATA_VALIDATION_REQUIRED";
   const detail = notes.trim() || "Participated — tender reopened so remaining steps and bid evidence upload can continue.";
   const closedAt = tender.closedAt;
+  let reopenedTasks: WorkflowTask[] = [];
   await db.$transaction(async (tx) => {
     await tx.tender.update({
       where: { id: tenderId },
@@ -2603,6 +2613,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
         overallStatus,
         bidStatus: "NOT_YET_SUBMITTED",
         deadlineMissed: false,
+        lateBidAllowed: true,
         closedAt: null,
         closureReason: "",
       },
@@ -2615,21 +2626,36 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
     // Bring back steps paused when the deadline was marked missed (not older send-backs).
     const paused = await tx.workflowTask.findMany({ where: { tenderId, status: "CANCELLED" } });
     const reopenIds = paused
-      .filter((task: { id: string; comments: string; updatedAt: Date }) => {
+      .filter((task: { id: string; stage: string; comments: string; updatedAt: Date }) => {
         if (/deadline missed/i.test(task.comments || "")) return true;
+        // Always restore Relevance / validation when they were cancelled for the miss.
+        if (["RELEVANCE", "DATA_VALIDATION"].includes(task.stage) && tender.relevanceStatus !== "APPROVED" && tender.relevanceStatus !== "REJECTED") {
+          return true;
+        }
         if (!closedAt) return false;
         const at = new Date(task.updatedAt).getTime();
-        return at >= closedAt.getTime() - 5 * 60 * 1000 && at <= closedAt.getTime() + 5 * 60 * 1000;
+        return at >= closedAt.getTime() - 30 * 60 * 1000 && at <= closedAt.getTime() + 30 * 60 * 1000;
       })
       .map((task: { id: string }) => task.id);
     if (reopenIds.length) {
       await tx.workflowTask.updateMany({
         where: { id: { in: reopenIds } },
-        data: { status: "NOT_STARTED", comments: detail },
+        data: { status: "IN_PROGRESS", comments: detail, completedAt: null, completedById: "" },
       });
+      reopenedTasks = await tx.workflowTask.findMany({ where: { id: { in: reopenIds } } });
     }
     await audit(tx, { tenderId, actor, action: "Participated after deadline miss", entity: "Tender", detail });
   });
+  // Put Ranjana / Vishesh / Sundaralingam (current Ash reviewers) back on open Relevance.
+  await repairRelevanceAssignees(tenderId);
+  const calendar = await getCalendar();
+  if (reopenedTasks.length) await notifyTasks(tenderId, reopenedTasks, calendar);
+  else {
+    const openRelevance = await db.workflowTask.findMany({
+      where: { tenderId, stage: "RELEVANCE", status: { in: [...OPEN_TASK] } },
+    });
+    if (openRelevance.length) await notifyTasks(tenderId, openRelevance, calendar);
+  }
   if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
   return { choice, reopened: true };
 }

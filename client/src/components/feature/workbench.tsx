@@ -392,7 +392,16 @@ function TaskForm({
     );
   }
   if (task.stage === "RELEVANCE") {
-    const salesPeople = users.filter((user) => user.role === "SALES" && user.active !== false).slice().sort((a, b) => a.name.localeCompare(b.name));
+    // Vishesh (DEPT_HEAD) is also assignable as Sales owner at relevance approve.
+    const salesExtra = new Set(["vishesh.h@refex.co.in"]);
+    const salesPeople = users
+      .filter(
+        (user) =>
+          user.active !== false &&
+          (user.role === "SALES" || salesExtra.has(String(user.email || "").toLowerCase())),
+      )
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name));
     return <RelevanceReview taskId={task.id} tenderId={tenderId} ctx={ctx} salesPeople={salesPeople} />;
   }
   if (task.stage === "DRAFT_COSTING" || task.stage === "SALES_INPUT" || task.stage === "FINAL_COSTING") {

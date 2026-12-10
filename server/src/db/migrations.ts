@@ -13,6 +13,8 @@ const ADDED_COLUMNS: Record<string, [string, string][]> = {
     ["portalWatch", "TEXT NULL"],
     // Sales person chosen at relevance review — the only owner of Sales costing input.
     ["salesOwnerId", "VARCHAR(191) NULL"],
+    // "Participated" after a missed deadline — do not auto-close again for the same past clock.
+    ["lateBidAllowed", "BOOLEAN NOT NULL DEFAULT false"],
   ],
   User: [["phone", "VARCHAR(32) NOT NULL DEFAULT ''"]],
   BankGuarantee: [

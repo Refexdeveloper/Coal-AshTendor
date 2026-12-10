@@ -116,6 +116,7 @@ const BOOLEAN_COLUMNS = new Set([
   "active",
   "relevanceOverdue",
   "deadlineMissed",
+  "lateBidAllowed",
   "critical",
   "reminder50Sent",
   "reminder75Sent",

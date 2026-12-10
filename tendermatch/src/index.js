@@ -152,6 +152,18 @@ const { isCspgclSite, crawlCspgcl } = require("./cspgcl");
 const args = process.argv.slice(2);
 const arg = (name) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : undefined; };
 
+/** Reject if a single portal scrape runs longer than ms (leaves other sites free to finish). */
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timed = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${label || "Portal"} timed out after ${Math.round(ms / 1000)}s – skipped so the run can finish`)),
+      ms
+    );
+  });
+  return Promise.race([promise.finally(() => clearTimeout(timer)), timed]);
+}
+
 /** NIC GePNIC portals (eprocure.gov.in, *.nic.in/nicgep/app ...): crawl public "Tenders by Organisation" lists. */
 function nicBase(url, html) {
   const m = url.match(/^(https?:\/\/[^/]+\/[^?#]*?\/app)\b/i);
@@ -463,17 +475,35 @@ async function runScrape(opts = {}) {
   const limit = pLimit(cfg.concurrency);
   const siteLog = [];
   const all = [];
+  const active = new Set();
   let done = 0;
   await Promise.all(sites.map((s) => limit(async () => {
-    emit({ type: "site-start", site: s.name });
+    active.add(s.name);
+    emit({ type: "site-start", site: s.name, active: [...active] });
+    const timeoutMs = (isGemSite(s) || isCspgclSite(s)) ? cfg.gemSiteTimeoutMs : cfg.siteTimeoutMs;
     let res;
-    try { res = await processSite(s, keywords, headings); }
-    catch (e) { res = { log: { ...s, result: "Error", note: friendlyError(e.message), error: e.message, discovered: 0, matched: 0, rejected: 0 }, tenders: [] }; }
+    try {
+      res = await withTimeout(processSite(s, keywords, headings), timeoutMs, s.name);
+    } catch (e) {
+      res = {
+        log: {
+          ...s,
+          result: "Error",
+          note: friendlyError(e.message),
+          error: e.message,
+          discovered: 0,
+          matched: 0,
+          rejected: 0,
+        },
+        tenders: [],
+      };
+    }
     res.log.siteKey = (s.originalUrl || s.url).toLowerCase(); // stable link back to the Excel row
     siteLog.push(res.log);
     all.push(...res.tenders);
+    active.delete(s.name);
     done++;
-    emit({ type: "site-done", done, total: sites.length, log: res.log, tenders: res.tenders });
+    emit({ type: "site-done", done, total: sites.length, log: res.log, tenders: res.tenders, active: [...active] });
   })));
 
   const seen = new Set();

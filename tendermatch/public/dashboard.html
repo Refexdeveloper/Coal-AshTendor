@@ -139,6 +139,7 @@
         <label class="small" style="display:flex;gap:6px;align-items:flex-start;color:var(--muted)"><input type="checkbox" id="recheck" style="margin-top:3px" /> <span>Re-check everything with AI – ignores earlier decisions, removes matches the AI rejects (slower)</span></label>
         <div class="bar" hidden id="runBar"><i></i></div>
         <div class="small muted" id="runMsg">Scrapes every link in the website master and matches it against the criteria.</div>
+        <div id="lastRunStats" class="small" style="display:none;margin-top:10px;padding:10px 12px;border-radius:10px;background:#eef6ff;border:1px solid #cfe0f5;color:#1e3a5f;line-height:1.45"></div>
       </div>
     </div>
   </section>
@@ -232,12 +233,102 @@ let D = null;              // /api/dashboard payload
 let siteFilter = "all";
 let sortKey = "closingDay", sortDir = 1;
 let shownKeys = [];
+/** Site logs collected for the scrape that is running now (so counts are not stuck on an older 2-site keyword run). */
+let liveLogs = [];
+let liveTrigger = "";
 
 async function load() {
+  const wasRunning = !!(D && D.running);
   try { D = (await api("/api/dashboard")).j; } catch (e) { D = { error: e.message }; }
   if (D.error) { $("#kpis").innerHTML = `<div class="card" style="grid-column:1/-1">Could not load: ${esc(D.error)}</div>`; return; }
   $("#updated").textContent = "Updated " + new Date().toLocaleTimeString("en-IN", { hour:"2-digit", minute:"2-digit" });
-  renderInputs(); renderKpis(); renderKeywordWise(); renderAmountWise(); fillFilterOptions(); renderResults(); renderSites(); renderRuns(); renderRunState();
+  // Keep in-progress tallies across a background reload.
+  if (D.running) {
+    D.progress = D.progress || (wasRunning ? liveLogs.length : D.progress) || 0;
+    D.total = D.total || 0;
+    if (!wasRunning) { liveLogs = []; liveTrigger = D.trigger || ""; }
+  } else if (!wasRunning) {
+    liveLogs = [];
+  }
+  renderInputs(); renderKpis(); renderKeywordWise(); renderAmountWise(); fillFilterOptions(); renderResults(); renderSites(); renderRuns(); renderRunState(); renderLastRun();
+}
+
+/** Totals for one scrape run (from site log lines or a saved runs.json row). */
+function runTotals(siteLog, run) {
+  const logs = Array.isArray(siteLog) ? siteLog : [];
+  const websites = run && run.websites != null ? run.websites : logs.length;
+  const failed = run && run.failed != null ? run.failed : logs.filter((l) => /fail|error/i.test(l.result || "")).length;
+  const withMatchesFromLog = logs.filter((l) => (Number(l.matched) || 0) > 0 || /tenders found|new tenders found/i.test(l.result || "")).length;
+  const withMatches = run && run.withMatches != null ? run.withMatches : withMatchesFromLog;
+  const noMatch = run && run.noMatch != null ? run.noMatch : Math.max(0, websites - failed - withMatches);
+  const sum = (key) => {
+    if (run && run[key] != null) return Number(run[key]) || 0;
+    if (!logs.length) return null;
+    return logs.reduce((a, l) => a + (Number(l[key]) || 0), 0);
+  };
+  return {
+    websites,
+    failed,
+    withMatches,
+    noMatch,
+    discovered: sum("discovered"),
+    matched: sum("matched"),
+    rejected: sum("rejected"),
+    newTenders: run && run.newTenders != null ? run.newTenders : null,
+    finishedAt: run && run.finishedAt,
+    trigger: run && run.trigger,
+  };
+}
+
+function renderLastRun(siteLog) {
+  const box = $("#lastRunStats");
+  if (!box) return;
+  const running = !!(D && D.running);
+  // While a scrape is running, show THIS run's live counts — never the previous small keyword run.
+  if (running) {
+    const logs = siteLog && siteLog.length ? siteLog : liveLogs;
+    const t = runTotals(logs, {
+      websites: D.total || logs.length || 0,
+      trigger: liveTrigger || D.trigger || "running",
+      newTenders: null,
+    });
+    // Prefer progress denominator when site-done logs are still catching up.
+    if (D.total) t.websites = D.total;
+    const done = D.progress || logs.length;
+    const n = (v) => (v == null ? "—" : nf(v));
+    box.style.display = "block";
+    box.innerHTML =
+      `<b>This run (in progress)</b> · ${esc(t.trigger)} · <b>${nf(done)}</b> of <b>${nf(t.websites || D.total || 0)}</b> websites done` +
+      `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px 14px">` +
+      `<span>With matches so far <b>${nf(t.withMatches)}</b></span>` +
+      `<span>No match so far <b>${nf(Math.max(0, done - t.failed - t.withMatches))}</b></span>` +
+      `<span>Failed so far <b>${nf(t.failed)}</b></span>` +
+      `<span>Discovered <b>${n(t.discovered)}</b></span>` +
+      `<span>Matched <b>${n(t.matched)}</b></span>` +
+      `<span>Rejected <b>${n(t.rejected)}</b></span>` +
+      `</div>`;
+    return;
+  }
+  const logs = siteLog && siteLog.length ? siteLog : [];
+  const run = logs.length ? null : ((D && D.runs && D.runs[0]) || null);
+  if (!run && !logs.length) { box.style.display = "none"; return; }
+  const t = runTotals(logs, run || { websites: logs.length, newTenders: null, trigger: liveTrigger || "manual", finishedAt: new Date().toISOString() });
+  const n = (v) => (v == null ? "—" : nf(v));
+  box.style.display = "block";
+  box.innerHTML =
+    `<b>Last run results</b>` +
+    (t.finishedAt ? ` · ${when(t.finishedAt)}` : "") +
+    (t.trigger ? ` · ${esc(t.trigger)}` : "") +
+    `<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px 14px">` +
+    `<span>Websites <b>${nf(t.websites)}</b></span>` +
+    `<span>With matches <b>${nf(t.withMatches)}</b></span>` +
+    `<span>No match <b>${nf(t.noMatch)}</b></span>` +
+    `<span>Failed <b>${nf(t.failed)}</b></span>` +
+    `<span>Discovered <b>${n(t.discovered)}</b></span>` +
+    `<span>Matched <b>${n(t.matched)}</b></span>` +
+    `<span>Rejected <b>${n(t.rejected)}</b></span>` +
+    `<span>New tenders <b>${n(t.newTenders)}</b></span>` +
+    `</div>`;
 }
 
 /* ---------- inputs ---------- */
@@ -283,7 +374,11 @@ $("#runAll").addEventListener("click", async () => {
   try { ({ r, j } = await api("/api/run-all", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ recheck: $("#recheck").checked }) })); }
   catch (e) { $("#runMsg").textContent = e.message; $("#runAll").disabled = false; return; }
   if (!r.ok) { $("#runMsg").textContent = j.error || "Could not start"; $("#runAll").disabled = false; return; }
-  D.running = true; D.progress = 0; D.total = 0; renderRunState();
+  liveLogs = [];
+  liveTrigger = "all-websites";
+  D.running = true; D.trigger = "all-websites"; D.progress = 0; D.total = 0;
+  renderRunState();
+  renderLastRun([]);
 });
 function renderRunState() {
   const on = D && D.running;
@@ -292,10 +387,18 @@ function renderRunState() {
   if (on) {
     const pct = D.total ? Math.round((D.progress / D.total) * 100) : 2;
     $("#runBar i").style.width = pct + "%";
-    $("#runMsg").textContent = D.total ? `Running (${D.trigger || "search"}): ${D.progress} of ${D.total} websites done…` : "Starting…";
+    const waiting = (D.active && D.active.length)
+      ? ` · waiting on: ${D.active.slice(0, 2).join(", ")}${D.active.length > 2 ? ` (+${D.active.length - 2})` : ""}`
+      : "";
+    $("#runMsg").textContent = D.total
+      ? `Running (${D.trigger || liveTrigger || "search"}): ${D.progress} of ${D.total} websites done…${waiting}`
+      : "Starting…";
   } else if (D && D.runs && D.runs[0]) {
-    const r = D.runs[0];
-    $("#runMsg").textContent = `Last run ${when(r.finishedAt)}: ${r.websites} websites, ${r.failed} failed, ${r.newTenders} new tenders.`;
+    const t = runTotals([], D.runs[0]);
+    $("#runMsg").textContent =
+      `Last run ${when(t.finishedAt)}: ${nf(t.websites)} websites · ${nf(t.withMatches)} with matches · ${nf(t.noMatch)} no match · ${nf(t.failed)} failed` +
+      ` · discovered ${t.discovered == null ? "—" : nf(t.discovered)} · matched ${t.matched == null ? "—" : nf(t.matched)} · rejected ${t.rejected == null ? "—" : nf(t.rejected)}` +
+      ` · ${t.newTenders == null ? "—" : nf(t.newTenders)} new tenders.`;
   }
 }
 const es = new EventSource("/api/events");
@@ -303,14 +406,59 @@ let reloadTimer = null;
 es.onmessage = (m) => {
   const e = JSON.parse(m.data);
   if (!D) return;
-  if (e.type === "job-start") { D.running = true; D.trigger = e.trigger; D.progress = 0; D.total = 0; }
-  if (e.type === "start") D.total = e.sites;
-  if (e.type === "site-done") { D.progress = e.done; D.total = e.total; }
-  if (e.type === "replay") { const s = e.events.find((x) => x.type === "start"); D.running = true; D.total = s ? s.sites : 0; D.progress = e.events.filter((x) => x.type === "site-done").length; }
+  if (e.type === "job-start") {
+    D.running = true; D.trigger = e.trigger; liveTrigger = e.trigger || ""; D.progress = 0; D.total = 0; D.active = []; liveLogs = [];
+    renderLastRun([]);
+  }
+  if (e.type === "start") { D.total = e.sites; renderRunState(); }
+  if (e.type === "site-start") {
+    D.active = e.active || (e.site ? [e.site] : D.active || []);
+    renderRunState();
+  }
+  if (e.type === "site-done") {
+    D.progress = e.done; D.total = e.total;
+    D.active = e.active || [];
+    if (e.log) liveLogs.push(e.log);
+    renderLastRun(liveLogs);
+    renderRunState();
+  }
+  if (e.type === "replay") {
+    const s = e.events.find((x) => x.type === "start");
+    D.running = true; D.total = s ? s.sites : 0;
+    liveLogs = e.events.filter((x) => x.type === "site-done" && x.log).map((x) => x.log);
+    D.progress = liveLogs.length || e.events.filter((x) => x.type === "site-done").length;
+    const last = [...e.events].reverse().find((x) => x.active);
+    D.active = last && last.active ? last.active : [];
+    renderLastRun(liveLogs);
+    renderRunState();
+  }
   if (e.type === "finished" || e.type === "error") {
     D.running = false;
     if (e.type === "error") $("#runMsg").textContent = "Run stopped: " + e.message;
-    clearTimeout(reloadTimer); reloadTimer = setTimeout(load, 800);
+    if (e.type === "finished") {
+      const logs = (e.siteLog && e.siteLog.length) ? e.siteLog : liveLogs;
+      liveLogs = logs;
+      const t = runTotals(logs, {
+        websites: logs.length || D.total || 0,
+        withMatches: undefined,
+        noMatch: undefined,
+        failed: undefined,
+        newTenders: (e.tenders || []).length,
+        finishedAt: new Date().toISOString(),
+        trigger: e.trigger || liveTrigger || "manual",
+      });
+      D.runs = [{
+        finishedAt: t.finishedAt, trigger: t.trigger, websites: t.websites, failed: t.failed,
+        withMatches: t.withMatches, noMatch: t.noMatch,
+        discovered: t.discovered, matched: t.matched, rejected: t.rejected, newTenders: t.newTenders, file: e.file,
+      }, ...(D.runs || [])];
+      renderLastRun(logs);
+      $("#runMsg").textContent =
+        `This run: ${nf(t.websites)} websites · ${nf(t.withMatches)} with matches · ${nf(t.noMatch)} no match · ${nf(t.failed)} failed` +
+        ` · discovered ${nf(t.discovered || 0)} · matched ${nf(t.matched || 0)} · rejected ${nf(t.rejected || 0)}` +
+        ` · ${nf(t.newTenders || 0)} new tenders.`;
+    }
+    clearTimeout(reloadTimer); reloadTimer = setTimeout(() => { liveLogs = []; load(); }, 1200);
   }
   renderRunState();
 };
@@ -517,11 +665,15 @@ $("#sQ").addEventListener("input", renderSites);
 /* ---------- runs ---------- */
 function renderRuns() {
   const R = D.runs || [];
-  $("#runTable").innerHTML = `<thead><tr><th>Finished</th><th>Type</th><th class="num">Websites</th><th class="num">Failed</th><th class="num">Discovered</th><th class="num">Matched</th><th class="num">Rejected</th><th class="num">New tenders</th><th>Report</th></tr></thead><tbody>` +
-    (R.length ? R.map((r) => `<tr><td class="small" style="white-space:nowrap">${when(r.finishedAt)}</td><td class="small">${esc(r.trigger)}</td>
-      <td class="num">${r.websites}</td><td class="num">${r.failed}</td><td class="num">${nf(r.discovered)}</td><td class="num">${r.matched == null ? "—" : nf(r.matched)}</td><td class="num">${r.rejected == null ? "—" : nf(r.rejected)}</td><td class="num">${r.newTenders}</td>
-      <td class="small">${r.file ? `<a href="/download/${encodeURIComponent(r.file)}">Excel</a>` : ""}</td></tr>`).join("")
-    : `<tr><td colspan="9"><div class="empty">No runs yet – press “Run all websites”.</div></td></tr>`) + "</tbody>";
+  $("#runTable").innerHTML = `<thead><tr><th>Finished</th><th>Type</th><th class="num">Websites</th><th class="num">With matches</th><th class="num">No match</th><th class="num">Failed</th><th class="num">Discovered</th><th class="num">Matched</th><th class="num">Rejected</th><th class="num">New tenders</th><th>Report</th></tr></thead><tbody>` +
+    (R.length ? R.map((r, i) => {
+      const t = runTotals([], r);
+      return `<tr${i === 0 ? ' style="background:#f3f8ff"' : ""}><td class="small" style="white-space:nowrap">${when(r.finishedAt)}${i === 0 ? ' <span class="pill ok">Latest</span>' : ""}</td><td class="small">${esc(r.trigger)}</td>
+      <td class="num">${nf(t.websites)}</td><td class="num">${nf(t.withMatches)}</td><td class="num">${nf(t.noMatch)}</td><td class="num">${nf(t.failed)}</td>
+      <td class="num">${t.discovered == null ? "—" : nf(t.discovered)}</td><td class="num">${t.matched == null ? "—" : nf(t.matched)}</td><td class="num">${t.rejected == null ? "—" : nf(t.rejected)}</td><td class="num">${nf(t.newTenders || 0)}</td>
+      <td class="small">${r.file ? `<a href="/download/${encodeURIComponent(r.file)}">Excel</a>` : ""}</td></tr>`;
+    }).join("")
+    : `<tr><td colspan="11"><div class="empty">No runs yet – press “Run all websites”.</div></td></tr>`) + "</tbody>";
 }
 
 load();

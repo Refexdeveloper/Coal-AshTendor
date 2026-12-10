@@ -101,6 +101,8 @@ CREATE TABLE `Tender` (
   `duplicateWarning` TEXT NOT NULL DEFAULT (''),
   `relevanceOverdue` BOOLEAN NOT NULL DEFAULT false,
   `deadlineMissed` BOOLEAN NOT NULL DEFAULT false,
+  -- After "Participated" on a missed deadline, keep the tender open even if the clock has passed.
+  `lateBidAllowed` BOOLEAN NOT NULL DEFAULT false,
   `closureReason` TEXT NOT NULL DEFAULT (''),
   `outcome` VARCHAR(191) NOT NULL DEFAULT '',
   `outcomeNotes` TEXT NOT NULL DEFAULT (''),

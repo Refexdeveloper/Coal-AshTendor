@@ -5,9 +5,14 @@
   "status": "failed",
   "error": "No internet access from this terminal. If you started the app inside Cursor/VS Code sandbox, open the macOS Terminal app and run: npm start"
  },
- "lastRefreshAt": "2026-12-10T03:32:09.463Z",
+ "lastRefreshAt": "2026-12-10T09:40:24.439Z",
  "lastRefreshResult": {
-  "status": "failed",
-  "error": "No internet access from this terminal. If you started the app inside Cursor/VS Code sandbox, open the macOS Terminal app and run: npm start"
+  "status": "done",
+  "newTenders": 6,
+  "portals": 2,
+  "failed": 1,
+  "keyError": false,
+  "file": "tenders_2026-12-10-09-40-24.xlsx",
+  "trigger": "keyword24x7"
  }
 }

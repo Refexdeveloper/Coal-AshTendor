@@ -25,14 +25,17 @@ module.exports = {
 
   concurrency: num(process.env.CONCURRENCY, 4),
   timeoutMs: num(process.env.FETCH_TIMEOUT_MS, 30000),
-  maxDetailPerSite: num(process.env.MAX_DETAIL_PER_SITE, 40),
-  maxCandidatesPerSite: num(process.env.MAX_CANDIDATES_PER_SITE, 400),
-  maxNicOrgs: num(process.env.MAX_NIC_ORGS, 1000),
+  // Hard cap so one slow NIC / GeM portal cannot leave the run stuck on "150 of 151".
+  siteTimeoutMs: num(process.env.SITE_TIMEOUT_MS, 180000), // 3 min normal portals
+  gemSiteTimeoutMs: num(process.env.GEM_SITE_TIMEOUT_MS, 480000), // 8 min GeM / CSPGCL
+  maxDetailPerSite: num(process.env.MAX_DETAIL_PER_SITE, 15),
+  maxCandidatesPerSite: num(process.env.MAX_CANDIDATES_PER_SITE, 120),
+  maxNicOrgs: num(process.env.MAX_NIC_ORGS, 60),
   followDetails: bool(process.env.FOLLOW_DETAILS, true),
   // GeM BidPlus (bidplus.gem.gov.in) — homepage gem.gov.in has no bid list.
-  // GeM is the most important source: by default search EVERY keyword and read EVERY result page (0 = no limit).
-  maxGemKeywords: num(process.env.MAX_GEM_KEYWORDS, 0),
-  maxGemPagesPerKeyword: num(process.env.MAX_GEM_PAGES_PER_KEYWORD, 150), // safety cap only (10 bids/page)
+  // Domain-ranked keywords first; caps keep GeM from running for hours on a full keyword sheet.
+  maxGemKeywords: num(process.env.MAX_GEM_KEYWORDS, 50),
+  maxGemPagesPerKeyword: num(process.env.MAX_GEM_PAGES_PER_KEYWORD, 25), // 10 bids/page
   maxGemBids: num(process.env.MAX_GEM_BIDS, 0),
   gemRequestsPerSession: num(process.env.GEM_REQUESTS_PER_SESSION, 10), // fresh browser context after N searches
   // Headless browser (Playwright) for portals that need JavaScript: auto = only when plain fetch gets too little
