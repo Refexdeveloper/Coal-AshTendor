@@ -10,7 +10,7 @@ import OpenAI from "openai";
  * If expand-row / search returns 401, paste a fresh key from https://platform.openai.com/account/api-keys here.
  */
 const OPENAI_API_KEY =
-  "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";
+  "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";
 
 export const AI_MODEL = "gpt-4o-mini";
 

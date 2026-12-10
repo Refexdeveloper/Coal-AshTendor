@@ -12,6 +12,8 @@ import NotificationsPage from "@client/pages/Notifications";
 import EmailLogsPage from "@client/pages/EmailLogs";
 import DashboardPage from "@client/pages/Dashboard";
 import PortalsPage from "@client/pages/portals/Portals";
+import FoundTendersPage from "@client/pages/portals/FoundTenders";
+import AiDashboardPage from "@client/pages/portals/AiDashboard";
 import RegisterPage from "@client/pages/Register";
 import ReportsPage from "@client/pages/Reports";
 import UserReportPage from "@client/pages/UserReport";
@@ -54,6 +56,8 @@ export default function App() {
         <Route path="email-logs" element={<EmailLogsPage />} />
         <Route path="whatsapp-logs" element={<WhatsAppLogsPage />} />
         <Route path="portals" element={<RoleGate allow={canSeeSalesExtras}><PortalsPage /></RoleGate>} />
+        <Route path="ai-dashboard" element={<RoleGate allow={canSeeSalesExtras}><AiDashboardPage /></RoleGate>} />
+        <Route path="found-tenders" element={<RoleGate allow={canSeeSalesExtras}><FoundTendersPage /></RoleGate>} />
         <Route path="admin" element={<AdminPage />} />
         <Route path="admin/costing" element={<CostingAdminPage />} />
         <Route path="admin/gem-results" element={<GemResultsAdminPage />} />

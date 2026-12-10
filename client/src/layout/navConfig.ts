@@ -1,7 +1,7 @@
 /** The side menu most logins see, including Portals. */
-const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/reports", "/notifications", "/portals"];
+const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/reports", "/notifications", "/portals", "/ai-dashboard", "/found-tenders"];
 /** Menus Sales Team must not see: EMD/ISB/BG, reports, user report, portals. */
-const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/reports", "/portals"];
+const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/reports", "/portals", "/ai-dashboard", "/found-tenders"];
 /** Sales Team: pipeline, worklist, register, notifications only. */
 const SALES_MENU = CEO_MENU.filter((href) => !SALES_HIDDEN.includes(href));
 /** Extra menus only the administrator login sees. */
@@ -17,6 +17,8 @@ export const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/reports", label: "Reports", icon: "chart" },
   { href: "/notifications", label: "Notifications", icon: "bell" },
   { href: "/portals", label: "Portals", icon: "globe" },
+  { href: "/ai-dashboard", label: "AI tender dashboard", icon: "chart" },
+  { href: "/found-tenders", label: "Found tenders", icon: "search" },
   { href: "/email-logs", label: "Email log", icon: "mail" },
   { href: "/whatsapp-logs", label: "WhatsApp log", icon: "chat" },
   { href: "/admin", label: "Administration", icon: "gear" },
@@ -34,7 +36,7 @@ export function canSeeBondBoards(role: string) {
   return role !== "SALES";
 }
 
-/** Sales Team must not open Reports, User report, or Portals. */
+/** Sales Team must not open Reports, User report, Portals, or Found tenders. */
 export function canSeeSalesExtras(role: string) {
   return role !== "SALES";
 }

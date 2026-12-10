@@ -167,10 +167,11 @@ async function searchPageOnce(session: { token: string; cookies: string }, keywo
   return { total: data.response.response.numFound, docs: data.response.response.docs };
 }
 
-/** The bid as GeM lists it now (ongoing bids first, then all bids), or null when GeM no longer shows it. */
+/** The bid as GeM lists it now (ongoing, reverse-auction, then all), or null when GeM no longer shows it. */
 export async function liveGemBid(bidNumber: string, session: { token: string; cookies: string }) {
   const number = bidNumber.trim().toUpperCase();
-  for (const status of ["ongoing_bids", "all"]) {
+  // bidrastatus is where GEM/…/R/… reverse auctions appear; ongoing_bids/all miss them.
+  for (const status of ["ongoing_bids", "bidrastatus", "all"]) {
     const result = await searchPageOnce(session, number, 1, status).catch(async () => {
       await sleep(2000);
       Object.assign(session, await openSession());
@@ -450,10 +451,14 @@ export async function addGemBidByNumber(number: string, line: "Ash" | "Coal", ke
     if (!options.keepLine) await db.gemBid.update({ where: { id: known.id }, data: { sentLine: line } });
     return { already: true, title: String(known.title || bidNumber) };
   }
-  const session = await openSession();
+  let session = await openSession();
   let doc: GemDoc | undefined;
-  for (const status of ["ongoing_bids", "all"]) {
-    const result = await searchPageOnce(session, bidNumber, 1, status).catch(() => ({ docs: [] as GemDoc[] }));
+  for (const status of ["ongoing_bids", "bidrastatus", "all"]) {
+    const result = await searchPageOnce(session, bidNumber, 1, status).catch(async () => {
+      await sleep(2000);
+      session = await openSession();
+      return searchPageOnce(session, bidNumber, 1, status).catch(() => ({ docs: [] as GemDoc[], total: 0 }));
+    });
     doc = result.docs.find((item) => String(first(item, "b_bid_number") ?? "").toUpperCase() === bidNumber);
     if (doc) break;
     await sleep(PAUSE_MS);

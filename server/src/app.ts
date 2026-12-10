@@ -14,6 +14,8 @@ import { files } from "./routes/files";
 import { openapi } from "./routes/openapi";
 import { costingAdminRoutes } from "./routes/costing-admin";
 import { views } from "./routes/views";
+import { PREFIX as TENDERMATCH_PREFIX, tenderMatch } from "./routes/tendermatch";
+import { tenderMatchReview } from "./routes/tendermatch-review";
 
 export function createApp() {
   const app = express();
@@ -21,6 +23,8 @@ export function createApp() {
   app.set("trust proxy", 1);
   app.use("/api", cors);
   app.use(cookieParser());
+  // TenderMatch (AI tender scraper) shown inside the portal. Before the body parsers, so uploads pass through untouched.
+  app.use(TENDERMATCH_PREFIX, requireActor, tenderMatch);
   app.use(express.json());
   app.use(express.urlencoded({ extended: false, limit: "2mb" }));
 
@@ -71,6 +75,8 @@ export function createApp() {
   app.use("/api/actions", requireActor, actionRoutes);
   // Additive costing-sheet admin (new tables only).
   app.use("/api/costing-admin", requireActor, costingAdminRoutes);
+  // Portal review (documents, Import as tender, Ignore) for TenderMatch's matching tenders.
+  app.use("/api/tm-review", requireActor, tenderMatchReview);
   app.use("/api", requireActor, views);
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "Not found" });

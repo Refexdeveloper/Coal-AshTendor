@@ -462,6 +462,88 @@ views.get("/portals", async (req, res) => {
   });
 });
 
+/**
+ * Every tender the searches found (websites and GeM), newest first, with when each was first found and when each
+ * source's latest search started, so the Found tenders page can split them into new and already found.
+ * Rows the search filtered out (exclude words, amount below the heading's minimum) are left out.
+ */
+views.get("/found-tenders", async (req, res) => {
+  if (req.actor!.role === "SALES") {
+    res.status(403).json({ error: "Found tenders are not available on a Sales Team login." });
+    return;
+  }
+  const { gemPortal } = await import("../services/gem");
+  const sw = await import("../services/site-watch");
+  const [gem, sitePortal] = await Promise.all([gemPortal(), sw.siteWatchPortal()]);
+  const [sites, siteRows, gemRows, siteRun, gemRun, calendar] = await Promise.all([
+    db.watchSite.findMany({ select: { id: true, host: true, name: true } }),
+    db.siteTender.findMany({
+      where: { status: { not: "EXCLUDED" } },
+      orderBy: { firstSeenAt: "desc" },
+      select: { id: true, siteId: true, refNo: true, portalTenderId: true, title: true, organisation: true, link: true, closingAt: true, keyword: true, status: true, tenderId: true, tenderValue: true, firstSeenAt: true, lastSeenAt: true },
+    }),
+    db.gemBid.findMany({
+      where: { status: { not: "EXCLUDED" } },
+      orderBy: { firstSeenAt: "desc" },
+      select: { id: true, bidId: true, bidNumber: true, bidType: true, title: true, ministry: true, department: true, endAt: true, keyword: true, status: true, tenderId: true, firstSeenAt: true, lastSeenAt: true },
+    }),
+    db.crawlerRun.findFirst({ where: { portalId: sitePortal.id }, orderBy: { startedAt: "desc" } }),
+    db.crawlerRun.findFirst({ where: { portalId: gem.id }, orderBy: { startedAt: "desc" } }),
+    getCalendar(),
+  ]);
+  const siteName = new Map(sites.map((site: { id: string; host: string; name: string }) => [site.id, site.name || site.host]));
+  type Row = { id: string; source: "WEBSITE" | "GEM"; title: string; organisation: string; refNo: string; site: string; link: string; keyword: string; value: number | null; closingAt: Date | null; status: string; tenderId: string; firstSeenAt: Date; lastSeenAt: Date };
+  const rows: Row[] = [
+    ...siteRows.map((item: Record<string, any>) => ({
+      id: item.id,
+      source: "WEBSITE" as const,
+      title: item.title,
+      organisation: item.organisation,
+      refNo: item.refNo || item.portalTenderId,
+      site: siteName.get(item.siteId) ?? "",
+      link: item.link,
+      keyword: item.keyword,
+      value: item.tenderValue == null ? null : Number(item.tenderValue),
+      closingAt: item.closingAt,
+      status: item.status,
+      tenderId: item.tenderId,
+      firstSeenAt: item.firstSeenAt,
+      lastSeenAt: item.lastSeenAt,
+    })),
+    ...gemRows.map((bid: Record<string, any>) => {
+      const path = bid.bidType === 5 ? "showdirectradocumentPdf" : bid.bidType === 2 ? "showradocumentPdf" : "showbidDocument";
+      return {
+        id: bid.id,
+        source: "GEM" as const,
+        title: bid.title,
+        organisation: [bid.ministry, bid.department].filter(Boolean).join(" · "),
+        refNo: bid.bidNumber,
+        site: "GeM",
+        link: `https://bidplus.gem.gov.in/${path}/${bid.bidId}`,
+        keyword: bid.keyword,
+        value: null,
+        closingAt: bid.endAt,
+        status: bid.status,
+        tenderId: bid.tenderId,
+        firstSeenAt: bid.firstSeenAt,
+        lastSeenAt: bid.lastSeenAt,
+      };
+    }),
+  ].sort((a, b) => new Date(b.firstSeenAt).getTime() - new Date(a.firstSeenAt).getTime());
+  const tenderIds = [...new Set(rows.map((row) => row.tenderId).filter(Boolean))];
+  const tenders = tenderIds.length ? await db.tender.findMany({ where: { id: { in: tenderIds } }, select: { id: true, recordId: true } }) : [];
+  const recordOf = new Map(tenders.map((tender: { id: string; recordId: string }) => [tender.id, tender.recordId]));
+  res.json({
+    calendar: calendarJson(calendar),
+    // When each source's latest search started: anything first found since then is "new from the latest search".
+    lastRun: {
+      WEBSITE: siteRun ? { startedAt: siteRun.startedAt, finishedAt: siteRun.finishedAt, status: siteRun.status } : null,
+      GEM: gemRun ? { startedAt: gemRun.startedAt, finishedAt: gemRun.finishedAt, status: gemRun.status } : null,
+    },
+    rows: rows.map((row) => ({ ...row, recordId: row.tenderId ? (recordOf.get(row.tenderId) ?? "") : "" })),
+  });
+});
+
 views.get("/admin", async (req, res) => {
   if (req.actor!.role !== "ADMIN") {
     res.status(403).json({ error: "Administration is limited to the system administrator." });

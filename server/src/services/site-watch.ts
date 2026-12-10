@@ -1030,8 +1030,21 @@ export async function siteTenderDetails(id: string, refresh = false): Promise<Si
       /* read again below */
     }
   }
-  const site = await db.watchSite.findUnique({ where: { id: found.siteId } });
-  if (!site) throw new Error("The website for this tender is no longer in the list.");
+  const site = found.siteId ? await db.watchSite.findUnique({ where: { id: found.siteId } }) : null;
+  // TenderMatch rows may have no WatchSite (GeM / unknown host). Still read documents from the tender's own link.
+  const rowLink = String(found.link || "").trim();
+  if (!site) {
+    if (!/^https?:\/\//i.test(rowLink)) throw new Error("This tender has no website page to read. Open it on the portal for its documents.");
+    const { pageTenderDetails } = await import("./ai-tender-scraper/details");
+    const empty = { fetchedAt: new Date().toISOString(), fields: [], documents: [], corrigenda: [], portalUrl: rowLink };
+    const page = await pageTenderDetails(
+      { title: String(found.title || ""), refNo: String(found.refNo || ""), link: rowLink, closingAt: found.closingAt, publishedAt: found.publishedAt },
+      { url: rowLink },
+    );
+    const details: SiteTenderDetails = { ...empty, ...page, portalUrl: rowLink };
+    await db.siteTender.update({ where: { id }, data: { details: JSON.stringify(details), detailsAt: new Date() } });
+    return details;
+  }
   const portalUrl = site.method === "NIC" ? `${site.url}?page=FrontEndTendersByOrganisation&service=page` : String(found.link || site.url);
   const empty = { fetchedAt: new Date().toISOString(), fields: [], documents: [], corrigenda: [], portalUrl };
   if (site.method !== "NIC") {

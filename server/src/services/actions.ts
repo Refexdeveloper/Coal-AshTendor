@@ -30,7 +30,7 @@ async function filesFrom(formData: FormData, name: string) {
 
 /** Returns the user when the credentials match an active account; the caller sets the session cookie. */
 /** Ignoring a search result needs a reason and a comment; both are kept with who ignored it and when. */
-const IGNORE_REASONS = [
+export const IGNORE_REASONS = [
   "Not our scope of work",
   "Tender value less than 2 Cr",
   "SOW not as per strategy",

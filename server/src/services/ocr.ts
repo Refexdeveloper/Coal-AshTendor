@@ -246,12 +246,20 @@ async function linkProblem(url: string) {
   }
 }
 
-const ATTEMPT_MS = 60 * 1000;
-const TOTAL_MS = 90 * 1000;
+// GeM bidding PDFs are often large/scanned; Unfyd needs several minutes. Override with OCR_ATTEMPT_MS / OCR_TOTAL_MS (ms).
+const ATTEMPT_MS = Math.max(60_000, Number(process.env.OCR_ATTEMPT_MS) || 8 * 60_000);
+const TOTAL_MS = Math.max(ATTEMPT_MS, Number(process.env.OCR_TOTAL_MS) || 20 * 60_000);
 const RETRY_STATUS = new Set([502, 503, 504]);
+const TIMEOUT_NOTE =
+  "Unfyd did not finish reading this document in time. Open the tender and use Send to Unfyd again (or re-upload the file).";
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isAbortTimeout(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  return error.name === "TimeoutError" || error.name === "AbortError" || /aborted due to timeout|timed? ?out/i.test(error.message);
 }
 
 /** Keep posting the same extraction until the service returns a result. A 504 is the gateway giving up, not a finished extract. */
@@ -259,9 +267,12 @@ async function postUntilResult(body: object) {
   const started = Date.now();
   let attempt = 0;
   let lastRaw = "";
+  let lastWasTimeout = false;
+  console.log(`OCR wait up to ${Math.round(TOTAL_MS / 1000)}s (${Math.round(ATTEMPT_MS / 1000)}s per attempt)`);
   while (Date.now() - started < TOTAL_MS) {
     attempt += 1;
     const remaining = TOTAL_MS - (Date.now() - started);
+    if (remaining < 5_000) break;
     try {
       const response = await fetch(OCR_URL, {
         method: "POST",
@@ -272,24 +283,28 @@ async function postUntilResult(body: object) {
       const text = await response.text();
       const raw = prettyJson(text).slice(0, 200_000);
       lastRaw = raw;
+      lastWasTimeout = false;
       // A gateway timeout sometimes still carries the extract. A real result ends the wait.
       if (looksLikeOcr(text)) return { ok: true, text, raw, note: "" };
       if (RETRY_STATUS.has(response.status)) {
         console.log(`OCR gateway ${response.status} on attempt ${attempt}; waiting and posting again for the result.`);
-        await sleep(Math.min(20_000, 4_000 * attempt));
+        await sleep(Math.min(30_000, 5_000 * attempt));
         continue;
       }
       if (!response.ok) return { ok: false, text, raw, note: `OCR request failed (${response.status}).` };
       return { ok: true, text, raw, note: "" };
     } catch (error) {
       const message = error instanceof Error ? error.message : "OCR request failed.";
-      lastRaw = message;
+      lastWasTimeout = isAbortTimeout(error);
+      // Never mail Node's AbortSignal text as if it were Unfyd's JSON.
+      lastRaw = lastWasTimeout ? TIMEOUT_NOTE : message;
       console.log(`OCR request stopped on attempt ${attempt} (${message}); waiting and posting again.`);
       if (Date.now() - started >= TOTAL_MS) break;
-      await sleep(Math.min(20_000, 4_000 * attempt));
+      await sleep(Math.min(30_000, 5_000 * attempt));
     }
   }
-  return { ok: false, text: "", raw: lastRaw, note: "OCR gateway timed out before a result came back. The extract will be tried again on the next upload." };
+  const note = lastWasTimeout || !lastRaw ? TIMEOUT_NOTE : lastRaw;
+  return { ok: false, text: "", raw: note, note };
 }
 
 function looksLikeOcr(text: string) {
