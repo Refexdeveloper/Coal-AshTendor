@@ -138,7 +138,7 @@
         <button class="btn primary" id="runAll">▶ Run all websites</button>
         <label class="small" style="display:flex;gap:6px;align-items:flex-start;color:var(--muted)"><input type="checkbox" id="recheck" style="margin-top:3px" /> <span>Re-check everything with AI – ignores earlier decisions, removes matches the AI rejects (slower)</span></label>
         <div class="bar" hidden id="runBar"><i></i></div>
-        <div class="small muted" id="runMsg">Scrapes every link in the website master and matches it against the criteria.</div>
+        <div class="small muted" id="runMsg">Scrapes every link in the website master and matches it against the criteria. Auto: all websites every 1h in office hours (08:00–19:00), not at night.</div>
         <div id="lastRunStats" class="small" style="display:none;margin-top:10px;padding:10px 12px;border-radius:10px;background:#eef6ff;border:1px solid #cfe0f5;color:#1e3a5f;line-height:1.45"></div>
       </div>
     </div>
@@ -395,10 +395,17 @@ function renderRunState() {
       : "Starting…";
   } else if (D && D.runs && D.runs[0]) {
     const t = runTotals([], D.runs[0]);
+    const s = D.schedule || {};
+    const oh = s.officeHoursStart && s.officeHoursEnd ? ` ${s.officeHoursStart}–${s.officeHoursEnd}` : " 08:00–19:00";
+    const auto = s.allWebsitesEveryHours > 0 ? ` Auto: all websites every ${s.allWebsitesEveryHours}h in office hours (${oh.trim()}), not at night.` : "";
     $("#runMsg").textContent =
       `Last run ${when(t.finishedAt)}: ${nf(t.websites)} websites · ${nf(t.withMatches)} with matches · ${nf(t.noMatch)} no match · ${nf(t.failed)} failed` +
       ` · discovered ${t.discovered == null ? "—" : nf(t.discovered)} · matched ${t.matched == null ? "—" : nf(t.matched)} · rejected ${t.rejected == null ? "—" : nf(t.rejected)}` +
-      ` · ${t.newTenders == null ? "—" : nf(t.newTenders)} new tenders.`;
+      ` · ${t.newTenders == null ? "—" : nf(t.newTenders)} new tenders.${auto}`;
+  } else if (D && D.schedule && D.schedule.allWebsitesEveryHours > 0) {
+    const s = D.schedule;
+    const oh = `${s.officeHoursStart || "08:00"}–${s.officeHoursEnd || "19:00"}`;
+    $("#runMsg").textContent = `Scrapes every link in the website master. Auto: all websites every ${s.allWebsitesEveryHours}h in office hours (${oh}), not at night.`;
   }
 }
 const es = new EventSource("/api/events");

@@ -55,9 +55,17 @@ module.exports = {
   dailyRunAt: process.env.DAILY_RUN_AT || "07:00",
   dailyClasses: (process.env.DAILY_CLASSES || "Central Government,Central PSU,State Government,Private")
     .split(",").map((s) => s.trim()).filter(Boolean),
-  // 24/7 keyword-match refresh while the website is running (hours between runs). 0 = off (daily only).
+  // Full all-websites scrape on a timer (hours). Default 1 = every hour. 0 = off.
+  allWebsitesEveryHours: num(process.env.ALL_WEBSITES_EVERY_HOURS, 1),
+  // Auto scrapes (all-websites + keyword refresh) only in this local-time window. Night = no run.
+  officeHoursStart: process.env.OFFICE_HOURS_START || "08:00",
+  officeHoursEnd: process.env.OFFICE_HOURS_END || "19:00",
+  // Weekdays allowed (0=Sun … 6=Sat). Default Mon–Sat.
+  officeDays: (process.env.OFFICE_DAYS || "1,2,3,4,5,6")
+    .split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n >= 0 && n <= 6),
+  // Keyword-match refresh while the website is running (hours between runs). 0 = off (daily only).
   refreshEveryHours: num(process.env.REFRESH_EVERY_HOURS, 6),
-  // Fast 24/7 sources that match keywords without OpenAI (GeM BidPlus + CSPGCL API).
+  // Fast keyword feeds (matched to keywords.xlsx) — GeM BidPlus + CSPGCL API.
   keywordSites: (process.env.KEYWORD_SITES || "gem,cspgcl,cspc")
     .split(",").map((s) => s.trim()).filter(Boolean),
 };

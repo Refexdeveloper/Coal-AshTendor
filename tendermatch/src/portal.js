@@ -162,8 +162,41 @@ function listTenders(keywords) {
   return [...live, ...closed];
 }
 
-/* ---------------- daily + 24/7 keyword refresh schedule ---------------- */
-function scheduleInfo(cfgTime, refreshEveryHours = 0) {
+/* ---------------- daily + all-websites hourly + keyword refresh (office hours only) ---------------- */
+function parseHm(value, fallback) {
+  const [hh, mm] = String(value || fallback).split(":").map(Number);
+  return (Number.isFinite(hh) ? hh : 0) * 60 + (Number.isFinite(mm) ? mm : 0);
+}
+/** True when local clock is inside office hours (and on an allowed weekday). */
+function inOfficeHours(now = new Date(), hours = {}) {
+  const start = parseHm(hours.start, "08:00");
+  const end = parseHm(hours.end, "19:00");
+  const days = Array.isArray(hours.days) && hours.days.length ? hours.days : [1, 2, 3, 4, 5, 6];
+  if (!days.includes(now.getDay())) return false;
+  if (end <= start) return false; // misconfigured window → never auto-run
+  const mins = now.getHours() * 60 + now.getMinutes();
+  return mins >= start && mins < end;
+}
+/** Next local Date that falls inside office hours, at/after `from`. */
+function nextOfficeSlot(from, hours = {}) {
+  const start = parseHm(hours.start, "08:00");
+  const end = parseHm(hours.end, "19:00");
+  const days = Array.isArray(hours.days) && hours.days.length ? hours.days : [1, 2, 3, 4, 5, 6];
+  const base = new Date(from);
+  for (let day = 0; day < 14; day++) {
+    const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + day, 0, 0, 0, 0);
+    if (!days.includes(d.getDay())) continue;
+    const open = new Date(d);
+    open.setHours(Math.floor(start / 60), start % 60, 0, 0);
+    const close = new Date(d);
+    close.setHours(Math.floor(end / 60), end % 60, 0, 0);
+    if (from < open) return open;
+    if (from < close) return new Date(from);
+  }
+  return new Date(from);
+}
+
+function scheduleInfo(cfgTime, refreshEveryHours = 0, allWebsitesEveryHours = 0, officeHours = {}) {
   const s = readJson(SCHEDULE(), {});
   const [hh, mm] = String(cfgTime || "07:00").split(":").map(Number);
   const nextDaily = new Date();
@@ -172,18 +205,30 @@ function scheduleInfo(cfgTime, refreshEveryHours = 0) {
   let nextRefresh = null;
   if (refreshEveryHours > 0) {
     const last = s.lastRefreshAt ? new Date(s.lastRefreshAt).getTime() : 0;
-    nextRefresh = new Date((last || Date.now()) + refreshEveryHours * 3600 * 1000).toISOString();
+    nextRefresh = nextOfficeSlot(new Date((last || Date.now()) + refreshEveryHours * 3600 * 1000), officeHours).toISOString();
+  }
+  let nextAllWebsites = null;
+  if (allWebsitesEveryHours > 0) {
+    const last = s.lastAllWebsitesAt ? new Date(s.lastAllWebsitesAt).getTime() : 0;
+    nextAllWebsites = nextOfficeSlot(new Date((last || Date.now()) + allWebsitesEveryHours * 3600 * 1000), officeHours).toISOString();
   }
   return {
     time: cfgTime,
     refreshEveryHours: refreshEveryHours || 0,
+    allWebsitesEveryHours: allWebsitesEveryHours || 0,
+    officeHoursStart: officeHours.start || "08:00",
+    officeHoursEnd: officeHours.end || "19:00",
+    officeDays: officeHours.days || [1, 2, 3, 4, 5, 6],
     lastRun: s.lastRun || null,
     lastRunDay: s.lastRunDay || null,
     lastResult: s.lastResult || null,
     lastRefreshAt: s.lastRefreshAt || null,
     lastRefreshResult: s.lastRefreshResult || null,
+    lastAllWebsitesAt: s.lastAllWebsitesAt || null,
+    lastAllWebsitesResult: s.lastAllWebsitesResult || null,
     next: nextDaily.toISOString(),
     nextRefresh,
+    nextAllWebsites,
   };
 }
 function markRun(result) {
@@ -193,6 +238,10 @@ function markRun(result) {
 function markRefresh(result) {
   const s = readJson(SCHEDULE(), {});
   writeJson(SCHEDULE(), { ...s, lastRefreshAt: new Date().toISOString(), lastRefreshResult: result });
+}
+function markAllWebsites(result) {
+  const s = readJson(SCHEDULE(), {});
+  writeJson(SCHEDULE(), { ...s, lastAllWebsitesAt: new Date().toISOString(), lastAllWebsitesResult: result });
 }
 /** Every minute: if today's run time has passed and today has not run yet -> start (also catches up after the Mac was off). */
 function startDailyScheduler(cfgTime, start) {
@@ -208,14 +257,32 @@ function startDailyScheduler(cfgTime, start) {
   return setInterval(tick, 60000);
 }
 /**
- * 24/7 keyword-match refresh while the website process is running.
- * Re-scrapes keyword sources every `everyHours` hours (GeM/CSPGCL-style live feeds).
+ * Full all-websites scrape every `everyHours` hours, only during office hours.
  */
-function startKeywordRefreshScheduler(everyHours, start) {
+function startAllWebsitesScheduler(everyHours, start, officeHours = {}) {
   const hours = Number(everyHours) || 0;
   if (hours <= 0) return null;
   const ms = hours * 3600 * 1000;
   const tick = () => {
+    if (!inOfficeHours(new Date(), officeHours)) return;
+    const s = readJson(SCHEDULE(), {});
+    const last = s.lastAllWebsitesAt ? new Date(s.lastAllWebsitesAt).getTime() : 0;
+    if (last && Date.now() - last < ms - 30000) return;
+    if (start()) markAllWebsites({ status: "started", at: new Date().toISOString() });
+  };
+  // First full scrape ~5 minutes after boot (avoid colliding with UI / keyword refresh)
+  setTimeout(tick, 5 * 60 * 1000);
+  return setInterval(tick, 60000);
+}
+/**
+ * Keyword-match refresh every `everyHours` hours, only during office hours (GeM / CSPGCL).
+ */
+function startKeywordRefreshScheduler(everyHours, start, officeHours = {}) {
+  const hours = Number(everyHours) || 0;
+  if (hours <= 0) return null;
+  const ms = hours * 3600 * 1000;
+  const tick = () => {
+    if (!inOfficeHours(new Date(), officeHours)) return;
     const s = readJson(SCHEDULE(), {});
     const last = s.lastRefreshAt ? new Date(s.lastRefreshAt).getTime() : 0;
     if (last && Date.now() - last < ms - 30000) return;
@@ -227,7 +294,7 @@ function startKeywordRefreshScheduler(everyHours, start) {
 }
 
 module.exports = {
-  listTenders, setAction, scheduleInfo, markRun, markRefresh,
-  startDailyScheduler, startKeywordRefreshScheduler,
-  detectState, isoDay, localDay, STATES,
+  listTenders, setAction, scheduleInfo, markRun, markRefresh, markAllWebsites,
+  startDailyScheduler, startAllWebsitesScheduler, startKeywordRefreshScheduler,
+  inOfficeHours, detectState, isoDay, localDay, STATES,
 };

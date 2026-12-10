@@ -52,7 +52,7 @@ app.get("/api/options", async (req, res) => {
   }
 });
 
-/** Start a search job. Returns false if one is already running. trigger: "manual" | "daily" | "keyword24x7" */
+/** Start a search job. Returns false if one is already running. trigger: "manual" | "daily" | "all-websites" | "keyword24x7" */
 function startJob(opts, trigger = "manual") {
   if (job && job.running) return false;
   job = { running: true, trigger, events: [], tenders: [], siteLog: [], startedAt: Date.now() };
@@ -71,12 +71,14 @@ function startJob(opts, trigger = "manual") {
       const keyError = r.siteLog.some((l) => /401|api key/i.test(`${l.error || ""} ${l.note || ""}`));
       const summary = { status: "done", newTenders: r.tenders.length, portals: r.siteLog.length, failed, keyError, file: job.file, trigger };
       if (trigger === "daily") portal.markRun(summary);
+      if (trigger === "all-websites") portal.markAllWebsites(summary);
       if (trigger === "keyword24x7") portal.markRefresh(summary);
       broadcast({ type: "finished", trigger, file: job.file, tenders: r.tenders, siteLog: r.siteLog, saved: r.saved });
     })
     .catch((e) => {
       job.running = false; job.error = e.message;
       if (trigger === "daily") portal.markRun({ status: "failed", error: e.message });
+      if (trigger === "all-websites") portal.markAllWebsites({ status: "failed", error: e.message });
       if (trigger === "keyword24x7") portal.markRefresh({ status: "failed", error: e.message });
       broadcast({ type: "error", message: e.message });
     });
@@ -123,7 +125,7 @@ app.get("/api/tenders", async (req, res) => {
   try {
     res.json({
       tenders: portal.listTenders(await keywordsForFilter()),
-      schedule: portal.scheduleInfo(cfg.dailyRunAt, cfg.refreshEveryHours),
+      schedule: portal.scheduleInfo(cfg.dailyRunAt, cfg.refreshEveryHours, cfg.allWebsitesEveryHours, officeHours()),
       keywordSites: cfg.keywordSites,
       running: !!(job && job.running),
       trigger: job && job.running ? job.trigger : null,
@@ -286,6 +288,7 @@ app.get("/api/dashboard", async (req, res) => {
       headings,
       tenders: portal.listTenders(kws),
       keepUnknownAmount: cfg.keepUnknownAmount,
+      schedule: portal.scheduleInfo(cfg.dailyRunAt, cfg.refreshEveryHours, cfg.allWebsitesEveryHours, officeHours()),
       running: !!(job && job.running),
       trigger: job && job.running ? job.trigger : null,
       progress: job && job.running ? job.events.filter((e) => e.type === "site-done").length : 0,
@@ -334,14 +337,23 @@ app.post("/api/export", async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+function officeHours() {
+  return { start: cfg.officeHoursStart, end: cfg.officeHoursEnd, days: cfg.officeDays };
+}
+
 function startSchedulers() {
+  const hours = officeHours();
   if (cfg.dailyRunAt && cfg.dailyRunAt !== "off") {
     portal.startDailyScheduler(cfg.dailyRunAt, () => startJob(dailyOpts(), "daily"));
     console.log(`[tendermatch] Daily auto-update at ${cfg.dailyRunAt} (portal classes: ${cfg.dailyClasses.join(", ")})`);
   }
+  if (cfg.allWebsitesEveryHours > 0) {
+    portal.startAllWebsitesScheduler(cfg.allWebsitesEveryHours, () => startJob(dailyOpts(), "all-websites"), hours);
+    console.log(`[tendermatch] All-websites every ${cfg.allWebsitesEveryHours}h · office ${hours.start}–${hours.end} (not at night) → ${cfg.dailyClasses.join(", ")}`);
+  }
   if (cfg.refreshEveryHours > 0) {
-    portal.startKeywordRefreshScheduler(cfg.refreshEveryHours, () => startJob(keyword24x7Opts(), "keyword24x7"));
-    console.log(`[tendermatch] 24/7 keyword match refresh every ${cfg.refreshEveryHours}h → ${cfg.keywordSites.join(", ")}`);
+    portal.startKeywordRefreshScheduler(cfg.refreshEveryHours, () => startJob(keyword24x7Opts(), "keyword24x7"), hours);
+    console.log(`[tendermatch] Keyword match every ${cfg.refreshEveryHours}h · office ${hours.start}–${hours.end} → ${cfg.keywordSites.join(", ")}`);
   }
 }
 

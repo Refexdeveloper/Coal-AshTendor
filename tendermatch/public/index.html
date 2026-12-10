@@ -264,8 +264,15 @@ function renderStrip(r) {
   let res = lr.status === "done" ? ` · ${lr.newTenders} new` + (lr.failed ? ` · ${lr.failed}/${lr.portals} portals failed` : "") : lr.status === "failed" ? " · last run failed: " + esc(lr.error || "") : "";
   if (lr.keyError) res += ` · <b style="background:#d6334a;padding:1px 8px;border-radius:5px">OpenAI API key rejected – update OPENAI_API_KEY in .env</b>`;
   const auto = s.time && s.time !== "off" ? `Daily full scan at <b>${s.time}</b>` : "Daily auto-update is off";
+  const office = s.officeHoursStart && s.officeHoursEnd ? `${s.officeHoursStart}–${s.officeHoursEnd}` : "08:00–19:00";
+  const allEvery = s.allWebsitesEveryHours > 0
+    ? ` · <b>All websites</b> every ${s.allWebsitesEveryHours}h (${office}, not at night)`
+    : "";
   const kwEvery = s.refreshEveryHours > 0
-    ? ` · <b>24/7 keyword match</b> every ${s.refreshEveryHours}h (GeM + CSPGCL)`
+    ? ` · <b>Keyword match</b> every ${s.refreshEveryHours}h (${office})`
+    : "";
+  const allLast = s.lastAllWebsitesAt
+    ? ` · All websites: <b>${new Date(s.lastAllWebsitesAt).toLocaleString("en-IN", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" })}</b>`
     : "";
   const kwLast = s.lastRefreshAt
     ? ` · Keyword refresh: <b>${new Date(s.lastRefreshAt).toLocaleString("en-IN", { day:"numeric", month:"short", hour:"2-digit", minute:"2-digit" })}</b>`
@@ -277,7 +284,7 @@ function renderStrip(r) {
     : `⏳ Searching all coal &amp; ash portals now… ${r.progress}/${r.total || "?"} portals done. New tenders appear automatically.`;
   $("#strip").innerHTML = r.running
     ? runningMsg
-    : `${auto}${kwEvery} · Last update: <b>${last}</b>${res}${kwLast} <button id="upd">Update now</button> <button id="kwupd">Keyword refresh</button>`;
+    : `${auto}${allEvery}${kwEvery} · Last update: <b>${last}</b>${res}${allLast}${kwLast} <button id="upd">Update now</button> <button id="kwupd">Keyword refresh</button>`;
   const bar = $("#bar"); bar.hidden = !r.running; if (r.running) bar.firstElementChild.style.width = (r.total ? 100 * r.progress / r.total : 3) + "%";
   const b = $("#upd"); if (b) b.onclick = async () => {
     b.disabled = true;

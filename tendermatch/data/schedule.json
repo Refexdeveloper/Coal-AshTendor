@@ -14,5 +14,10 @@
   "keyError": false,
   "file": "tenders_2026-12-10-09-40-24.xlsx",
   "trigger": "keyword24x7"
+ },
+ "lastAllWebsitesAt": "2026-12-10T11:47:05.373Z",
+ "lastAllWebsitesResult": {
+  "status": "started",
+  "at": "2026-12-10T11:47:05.373Z"
  }
 }

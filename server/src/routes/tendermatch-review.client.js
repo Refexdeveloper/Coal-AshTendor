@@ -26,17 +26,32 @@
     ".tmr-tabs .btn.primary b{background:rgba(255,255,255,.22);color:#fff}",
     "tr.tmr-open>td{background:#f7f9ff}",
     "tr.tmr-x>td{background:#fbfcff;padding:14px 16px 18px;border-bottom:2px solid var(--brand-soft)}",
-    ".tmr-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:18px;position:sticky;left:16px;width:var(--tmr-w,auto);box-sizing:border-box}",
+    ".tmr-grid{display:grid;grid-template-columns:minmax(280px,.9fr) minmax(0,1.35fr);gap:18px;position:sticky;left:16px;width:var(--tmr-w,auto);box-sizing:border-box}",
     ".tmr-box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}",
     ".tmr-box h4{margin:0 0 8px;font-size:13.5px}",
     ".tmr-fields{display:grid;grid-template-columns:minmax(120px,auto) 1fr;gap:4px 12px;font-size:12.5px;margin:0}",
     ".tmr-fields dt{color:var(--muted)} .tmr-fields dd{margin:0;overflow-wrap:anywhere}",
-    ".tmr-docs{list-style:none;margin:0;padding:0;font-size:12.5px} .tmr-docs li{padding:6px 0;border-bottom:1px solid var(--line)} .tmr-docs li:last-child{border:0}",
+    /* Portal-style document menu (GeM / site watch): section labels + file chips + preview */
+    ".tmr-portal-docs{display:grid;grid-template-columns:minmax(160px,.42fr) minmax(0,1fr);gap:12px;min-height:280px}",
+    ".tmr-doc-menu{display:flex;flex-direction:column;gap:4px;max-height:420px;overflow:auto;padding:2px;border:1px solid var(--line);border-radius:10px;background:#f7f8fb}",
+    ".tmr-doc-sec{font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:8px 10px 4px}",
+    ".tmr-doc-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;border-left:3px solid transparent;background:transparent;padding:8px 10px;font:inherit;font-size:12.5px;font-weight:600;color:inherit;cursor:pointer;border-radius:0}",
+    ".tmr-doc-item:hover{background:#fff}",
+    ".tmr-doc-item.is-on{background:#fff;border-left-color:var(--brand,#2563eb);box-shadow:inset 0 0 0 1px var(--line)}",
+    ".tmr-doc-ext{flex:none;min-width:36px;text-align:center;font-size:10px;font-weight:700;letter-spacing:.03em;border-radius:5px;padding:3px 5px;background:#8a8178;color:#fff}",
+    ".tmr-doc-ext.pdf{background:#c2410c} .tmr-doc-ext.sheet{background:#15803d} .tmr-doc-ext.word{background:#1d4ed8} .tmr-doc-ext.zip{background:#6b7280}",
+    ".tmr-doc-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+    ".tmr-doc-meta{display:block;font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+    ".tmr-doc-view{display:flex;flex-direction:column;gap:8px;min-width:0;border:1px solid var(--line);border-radius:10px;background:#fafafa;overflow:hidden}",
+    ".tmr-doc-view-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line);background:#fff;font-size:12.5px}",
+    ".tmr-doc-view-head b{flex:1;min-width:120px;overflow-wrap:anywhere}",
+    ".tmr-doc-frame{flex:1;width:100%;min-height:320px;height:360px;border:0;background:#e8eaef}",
+    ".tmr-doc-empty{padding:28px 16px;text-align:center;font-size:13px;color:var(--muted)}",
     ".tmr-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}",
     ".tmr-msg{margin-top:10px;padding:8px 12px;border-radius:9px;font-size:13px} .tmr-msg.ok{background:var(--green-soft);color:var(--green)} .tmr-msg.bad{background:var(--red-soft);color:var(--red)}",
     ".tmr-ignore{display:grid;gap:8px;margin-top:10px} .tmr-ignore select,.tmr-ignore textarea{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:8px;width:100%;box-sizing:border-box}",
     ".tmr-file{font-size:12.5px}",
-    "@media (max-width:900px){.tmr-grid{grid-template-columns:1fr}}",
+    "@media (max-width:1100px){.tmr-grid{grid-template-columns:1fr}.tmr-portal-docs{grid-template-columns:1fr}}",
   ].join("\n");
   document.head.appendChild(css);
 
@@ -196,6 +211,90 @@
     return D.tenders.find(function (t) { return t.key === key; }) || {};
   }
 
+  function docExt(it) {
+    var raw = String(it.ext || it.description || it.name || it.href || "").toLowerCase();
+    var m = raw.match(/\b(pdf|docx?|xlsx?|xls|zip|rar|csv|pptx?)\b/);
+    if (m) return m[1].replace("docx", "doc").replace("xlsx", "xls").replace("pptx", "ppt");
+    if (/\.pdf(\?|$)/i.test(String(it.href || ""))) return "pdf";
+    return "file";
+  }
+  function docTone(ext) {
+    if (ext === "pdf") return "pdf";
+    if (ext === "xls" || ext === "csv") return "sheet";
+    if (ext === "doc") return "word";
+    if (ext === "zip" || ext === "rar") return "zip";
+    return "";
+  }
+  function docLabel(ext) {
+    return (ext || "FILE").toUpperCase();
+  }
+  function isPdfDoc(it) {
+    return docExt(it) === "pdf";
+  }
+  function docMenuHtml(docs, selected) {
+    var html = '<nav class="tmr-doc-menu" aria-label="Tender documents">';
+    var last = "";
+    docs.forEach(function (doc, i) {
+      if (doc.section && doc.section !== last) {
+        last = doc.section;
+        html += '<div class="tmr-doc-sec">' + esc(doc.section) + "</div>";
+      }
+      var it = doc.item || {};
+      var ext = docExt(it);
+      var name = it.name || it.description || "Document";
+      var meta = [it.description && it.description !== it.name ? it.description : "", it.sizeKb ? it.sizeKb + " KB" : ""].filter(Boolean).join(" · ");
+      html +=
+        '<button type="button" role="listitem" class="tmr-doc-item' +
+        (i === selected ? " is-on" : "") +
+        '" data-doc="' +
+        i +
+        '" title="' +
+        esc(name) +
+        '"><span class="tmr-doc-ext ' +
+        docTone(ext) +
+        '">' +
+        esc(docLabel(ext)) +
+        '</span><span class="tmr-doc-name">' +
+        esc(name) +
+        (meta ? '<span class="tmr-doc-meta">' + esc(meta) + "</span>" : "") +
+        "</span></button>";
+    });
+    return html + "</nav>";
+  }
+  function docViewHtml(docs, selected, portalUrl) {
+    var doc = docs[selected];
+    if (!doc) return '<div class="tmr-doc-view"><div class="tmr-doc-empty">Select a document from the menu.</div></div>';
+    var it = doc.item || {};
+    var name = it.name || it.description || "Document";
+    var href = it.href || "";
+    var pdf = isPdfDoc(it) && href;
+    var head =
+      '<div class="tmr-doc-view-head"><b>' +
+      esc(name) +
+      "</b>" +
+      (href
+        ? '<a class="btn" href="' + esc(href) + (it.own && !pdf ? "?download=1" : "") + '" target="_blank" rel="noopener">' + (pdf ? "Open ↗" : "Download ↓") + "</a>"
+        : portalUrl
+          ? '<a class="btn" href="' + esc(portalUrl) + '" target="_blank" rel="noopener">Open on portal ↗</a>'
+          : "") +
+      "</div>";
+    if (pdf) {
+      return '<div class="tmr-doc-view">' + head + '<iframe class="tmr-doc-frame" title="' + esc(name) + '" src="' + esc(href) + '"></iframe></div>';
+    }
+    if (href) {
+      return (
+        '<div class="tmr-doc-view">' +
+        head +
+        '<div class="tmr-doc-empty">This file downloads from the portal menu. Use <b>Download</b> above, or open the portal for the full document list.</div></div>'
+      );
+    }
+    return (
+      '<div class="tmr-doc-view">' +
+      head +
+      '<div class="tmr-doc-empty">This file needs the portal security code. Open the portal, download it there, then add it with Import as tender.</div></div>'
+    );
+  }
+
   function body(key) {
     var d = details[key] || {};
     var t = tenderOf(key);
@@ -222,28 +321,21 @@
     var docs = [];
     if (row.kind === "gem") {
       var base = "/api/gem-bids/" + encodeURIComponent(row.id);
-      docs.push({ section: "GeM bid", item: { name: "Bid document" + (row.bidNumber ? " – " + row.bidNumber : ""), description: "PDF from GeM", href: base + "/document", own: true } });
+      docs.push({ section: "GeM bid", item: { name: "Bid document" + (row.bidNumber ? " – " + row.bidNumber : ""), description: "PDF from GeM", href: base + "/document", own: true, ext: "pdf" } });
       (d.gemLinks || []).forEach(function (link, i) {
-        docs.push({ section: "Linked in the bid", item: { name: link.label, description: (link.ext || "").toUpperCase(), href: base + "/linked/" + i, own: true } });
+        docs.push({ section: "Linked in the bid", item: { name: link.label, description: (link.ext || "").toUpperCase(), href: base + "/linked/" + i, own: true, ext: link.ext || "" } });
       });
     }
     ((info && info.documents) || []).forEach(function (sec) { (sec.items || []).forEach(function (it) { docs.push({ section: sec.section, item: it }); }); });
     var portalUrl = (info && info.portalUrl) || t.link || t.portal_url || "";
+    d.docs = docs;
+    if (d.docIndex == null || d.docIndex >= docs.length) d.docIndex = docs.length ? 0 : -1;
     var right = "<h4>Documents" + (docs.length ? " (" + docs.length + ")" : "") + "</h4>";
     if (docs.length) {
-      right +=
-        '<ul class="tmr-docs">' +
-        docs
-          .map(function (doc) {
-            var it = doc.item;
-            var name = esc(it.name || it.description || "Document");
-            var meta = [doc.section, it.description && it.description !== it.name ? it.description : "", it.sizeKb ? it.sizeKb + " KB" : ""].filter(Boolean).map(esc).join(" · ");
-            var link = it.href ? ' <a href="' + esc(it.href) + '" target="_blank" rel="noopener">' + (it.own ? "Open ↗" : "Download ↗") + "</a>" : "";
-            return "<li><b>" + name + "</b>" + link + (meta ? '<div class="muted">' + meta + "</div>" : "") + "</li>";
-          })
-          .join("") +
-        "</ul>";
-      if (docs.some(function (doc) { return !doc.item.href; })) right += '<div class="small muted" style="margin-top:6px">These files open on the portal after its security code. Download them there, then add them below with Import as tender.</div>';
+      right += '<div class="tmr-portal-docs">' + docMenuHtml(docs, d.docIndex) + docViewHtml(docs, d.docIndex, portalUrl) + "</div>";
+      if (docs.some(function (doc) { return !doc.item.href; })) {
+        right += '<div class="small muted" style="margin-top:6px">Some files open on the portal after its security code. Download them there, then add them below with Import as tender.</div>';
+      }
     } else {
       right += '<div class="small muted">' + (row.kind === "tender" ? "This tender is already in the register; its documents are on the tender record." : d.infoError ? "Documents could not be read. Open the tender to download them, then add them below." : "No documents were found on the tender page. Open the tender to download them, then add them below.") + "</div>";
     }
@@ -278,6 +370,15 @@
     x.addEventListener("click", function (e) { e.stopPropagation(); });
     x.querySelectorAll("[data-a]").forEach(function (b) {
       b.addEventListener("click", function () { act(key, b.dataset.a, x, b); });
+    });
+    x.querySelectorAll("[data-doc]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var d = details[key] || (details[key] = {});
+        var next = Number(b.dataset.doc);
+        if (!Number.isFinite(next) || next === d.docIndex) return;
+        d.docIndex = next;
+        redraw(key);
+      });
     });
   }
 
