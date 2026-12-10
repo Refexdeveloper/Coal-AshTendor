@@ -9,23 +9,23 @@ import OpenAI from "openai";
  * OpenAI key is set manually in this file — not from env / .env — so production works without Cloud Run secrets.
  * If expand-row / search returns 401, paste a fresh key from https://platform.openai.com/account/api-keys here.
  */
-const OPENAI_API_KEY =
-  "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";
+// const OPENAI_API_KEY =
+//   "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";
 
-/** Same key the AI tender dashboard (TenderMatch) uses when OPENAI_API_KEY is not set in the environment. */
-export function openAiApiKey() {
-  return OPENAI_API_KEY;
-}
+// /** Same key the AI tender dashboard (TenderMatch) uses when OPENAI_API_KEY is not set in the environment. */
+// export function openAiApiKey() {
+//   return OPENAI_API_KEY;
+// }
 
 export const AI_MODEL = "gpt-4o-mini";
 
 let client: OpenAI | null = null;
 /** Set after OpenAI returns 401 so expand-row / search stop retrying a rejected key. */
 let keyRejected = false;
-const api = () => (client ??= new OpenAI({ apiKey: OPENAI_API_KEY, timeout: 120_000, maxRetries: 2 }));
+const api = () => (client ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 120_000, maxRetries: 2 }));
 
 /** Always on — key is hardcoded above; turns off only after a 401 until the process restarts with a new key. */
-export const aiConfigured = () => Boolean(OPENAI_API_KEY) && !keyRejected;
+export const aiConfigured = () => Boolean(process.env.OPENAI_API_KEY) && !keyRejected;
 const BUSINESS = `You screen Indian public and private tender listings for Refex Industries' Coal & Ash business.
 Relevant work (say "Ash"): fly ash / bottom ash / pond ash lifting, loading, transportation, disposal, utilisation or sale;
 ash pond / ash dyke work, ash handling, ash evacuation, ash mound, ash for road or mine filling.
