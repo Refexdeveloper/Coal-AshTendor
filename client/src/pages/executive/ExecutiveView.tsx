@@ -91,6 +91,7 @@ const LINE_FAMILIES: { key: "ash" | "coal"; label: string; lines: { key: string;
       { key: "rc", label: "RC", full: "Rate contract" },
       { key: "sale", label: "SALE", full: "Sale of ash" },
       { key: "om", label: "O&M", full: "Ash / AHP operation & maintenance" },
+      { key: "rcr-ash", label: "RCR Ash", full: "Rail come road — ash" },
     ],
   },
   {
@@ -104,6 +105,7 @@ const LINE_FAMILIES: { key: "ash" | "coal"; label: string; lines: { key: string;
       { key: "loading", label: "Loading", full: "Coal loading & handling" },
       { key: "rail", label: "Rail", full: "Rail" },
       { key: "rcr", label: "RCR", full: "Rail come road" },
+      { key: "rcr-coal", label: "RCR Coal", full: "Rail come road — coal" },
     ],
   },
 ];
@@ -150,6 +152,8 @@ function tenderLine(tender: { projectName: string; fields?: { fieldKey: string; 
   if (/\bsupply of coal\b|\bcoal supply\b|\bfuel management\b/i.test(text)) return "coal-supply";
   if (/\bsale of (fly |pond |bottom )?ash\b|\bash sale\b/i.test(text)) return "sale";
   if (/\bo\s*&\s*m\b|\bo\s+and\s+m\b|operation(?:s)? (?:and|&) maintenance|\bahp\b/i.test(text)) return "om";
+  if (/\brcr\b/i.test(text) && /\bash\b/i.test(text)) return "rcr-ash";
+  if (/\brcr\b/i.test(text) && /\bcoal\b/i.test(text)) return "rcr-coal";
   if (/\brcr\b|\brail come road\b|\brsr\b/i.test(text)) return "rcr";
   if (/\brail(?:way)?\b/i.test(text) && /\bcoal\b/i.test(text)) return "rail";
   if (/\boverburden\b|\bob removal\b|\bremoval of ob\b|\bob mining\b/i.test(text)) return "ob-removal";

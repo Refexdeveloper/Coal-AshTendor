@@ -32,6 +32,8 @@ export const TENDER_FIELDS: FieldDef[] = [
       "Loading",
       "Rail",
       "RCR",
+      "RCR Ash",
+      "RCR Coal",
     ],
     synonyms: ["Category", "Business category", "Tender type"],
   },
