@@ -691,12 +691,14 @@ views.get("/tenders/:id", async (req, res) => {
     if (tender.emd && hidden.has(tender.emd.documentId)) tender.emd = { ...tender.emd, documentId: "" };
     if (tender.bid && hidden.has(tender.bid.evidenceDocumentId)) tender.bid = { ...tender.bid, evidenceDocumentId: "" };
   }
-  const [users, calendar, settings, fieldEditor, plan] = await Promise.all([
+  const { listSalesAssignPeople } = await import("../services/team");
+  const [users, calendar, settings, fieldEditor, plan, salesAssignPeople] = await Promise.all([
     peopleFor(tender),
     getCalendar(),
     db.appSettings.findUnique({ where: { id: "default" } }),
     canEditFields(actor, tender.id),
     plannedOwners(tender),
+    listSalesAssignPeople(),
   ]);
   // A tender added from a website / GeM listing: keep the search-table facts (keyword, value, org) on the tender page.
   const listing = tender.source === "CRAWLER" ? await db.siteTender.findFirst({ where: { tenderId: tender.id } }).catch(() => null) : null;
@@ -733,6 +735,8 @@ views.get("/tenders/:id", async (req, res) => {
         }
       : null,
     users: users.map(publicUser),
+    /** Relevance “Assign Sales person”: Sales Team + Vishesh + Harshvardhan. */
+    salesAssignPeople: salesAssignPeople.map((user) => ({ id: user.id, name: user.name, email: user.email, role: user.role })),
     calendar: calendarJson(calendar),
     bgRequiresBoth: Boolean(settings?.bgRequiresBoth),
     fieldEditor,

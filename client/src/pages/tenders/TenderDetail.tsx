@@ -97,6 +97,8 @@ type Data = {
     notifications: NotificationLog[];
   };
   users: PublicUser[];
+  /** Relevance Assign Sales person list (Sales Team + Vishesh + Harshvardhan). */
+  salesAssignPeople?: { id: string; name: string; email?: string; role?: string }[];
   calendar: CalendarJson;
   bgRequiresBoth: boolean;
   fieldEditor: boolean;
@@ -618,7 +620,7 @@ export default function TenderPage() {
       {tab === "stages" && !salesLogin ? (
         <div className="stack">
           {canSendBack && openTasks.length ? (
-            <TaskCards tenderId={tender.id} tasks={openTasks} bgRequiresBoth={data.bgRequiresBoth} canAuthorize={false} canSendBack canAssign={canSendBack} users={users} ctx={ctx} emd={emdDraft} />
+            <TaskCards tenderId={tender.id} tasks={openTasks} bgRequiresBoth={data.bgRequiresBoth} canAuthorize={false} canSendBack canAssign={canSendBack} users={users} salesAssignPeople={data.salesAssignPeople} ctx={ctx} emd={emdDraft} />
           ) : null}
           <StageHistory tender={tender} users={users} calendar={calendar} plan={data.plan} />
         </div>
@@ -638,6 +640,7 @@ export default function TenderPage() {
               canSendBack={canSendBack}
               canAssign={canSendBack}
               users={users}
+              salesAssignPeople={data.salesAssignPeople}
               ctx={ctx}
               emd={emdDraft}
             />

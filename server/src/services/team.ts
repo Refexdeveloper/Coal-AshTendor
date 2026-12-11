@@ -91,6 +91,48 @@ const ALL_SALES = [...new Set(SALES_BY_STATE.flatMap((row) => row.emails))];
 /** Also shown in Relevance “Assign Sales person” (not SALES role: Vishesh = DEPT_HEAD, Harshvardhan = REVIEWER). */
 export const SALES_ASSIGN_EXTRA_EMAILS = [VISHESH, HARSHVARDHAN];
 
+/** Active people for the Relevance “Assign Sales person” dropdown: Sales Team + Vishesh + Harshvardhan. */
+export async function listSalesAssignPeople() {
+  const extras = SALES_ASSIGN_EXTRA_EMAILS.map((email) => email.toLowerCase());
+  const users = await db.user.findMany({
+    where: {
+      active: true,
+      OR: [{ role: "SALES" }, { email: { in: [...SALES_ASSIGN_EXTRA_EMAILS] } }],
+    },
+    orderBy: { name: "asc" },
+  });
+  // Case-insensitive email match (MySQL collation may already be ci; keep a JS filter too).
+  const byId = new Map<string, { id: string; name: string; email: string; role: string }>();
+  for (const user of users) {
+    const email = String(user.email || "").toLowerCase();
+    if (user.role === "SALES" || extras.includes(email)) {
+      byId.set(user.id, { id: user.id, name: user.name, email: user.email, role: user.role });
+    }
+  }
+  // If Vishesh / Harshvardhan are missing or inactive, turn them on from the roster.
+  for (const email of SALES_ASSIGN_EXTRA_EMAILS) {
+    if ([...byId.values()].some((user) => user.email.toLowerCase() === email.toLowerCase())) continue;
+    const row = await db.user.findFirst({ where: { email } });
+    if (row) {
+      if (!row.active) await db.user.update({ where: { id: row.id }, data: { active: true } });
+      byId.set(row.id, { id: row.id, name: row.name, email: row.email, role: row.role });
+      continue;
+    }
+    const person = TEAM.find((member) => member.email.toLowerCase() === email.toLowerCase());
+    if (!person) continue;
+    const { createAccount } = await import("./accounts");
+    await createAccount({
+      name: person.name,
+      email: person.email,
+      role: person.role,
+      personKey: "key" in person ? person.key : undefined,
+    }).catch(() => undefined);
+    const again = await db.user.findFirst({ where: { email } });
+    if (again) byId.set(again.id, { id: again.id, name: again.name, email: again.email, role: again.role });
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Reads Ash or Coal from the notice text. Coal wins only when it is mentioned more often than ash. */
 export function detectLine(text: string): BusinessLine {
   const coal = (text.match(/\bcoal\b/gi) ?? []).length;

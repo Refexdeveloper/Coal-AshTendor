@@ -221,6 +221,7 @@ export function TaskCards({
   canSendBack = false,
   canAssign = false,
   users = [],
+  salesAssignPeople = [],
   ctx,
 }: {
   tenderId: string;
@@ -231,6 +232,8 @@ export function TaskCards({
   canSendBack?: boolean;
   canAssign?: boolean;
   users?: { id: string; name: string; email?: string; role: string; active?: boolean }[];
+  /** Server list for Relevance sales owner (Sales + Vishesh + Harshvardhan). */
+  salesAssignPeople?: { id: string; name: string; email?: string; role?: string }[];
   ctx: TaskContext;
 }) {
   if (!tasks.length) return <p className="panel empty">No open tasks on this tender.</p>;
@@ -259,7 +262,16 @@ export function TaskCards({
             </p>
           ) : null}
           {task.mine ? (
-            <TaskForm task={task} tenderId={tenderId} emd={emd} canAuthorize={canAuthorize} bgRequiresBoth={bgRequiresBoth} ctx={ctx} users={users} />
+            <TaskForm
+              task={task}
+              tenderId={tenderId}
+              emd={emd}
+              canAuthorize={canAuthorize}
+              bgRequiresBoth={bgRequiresBoth}
+              ctx={ctx}
+              users={users}
+              salesAssignPeople={salesAssignPeople}
+            />
           ) : (
             <p className="muted">Waiting on {task.assignees}.</p>
           )}
@@ -357,6 +369,7 @@ function TaskForm({
   bgRequiresBoth,
   ctx,
   users,
+  salesAssignPeople = [],
 }: {
   task: WorkTask;
   tenderId: string;
@@ -364,7 +377,8 @@ function TaskForm({
   canAuthorize: boolean;
   bgRequiresBoth: boolean;
   ctx: TaskContext;
-  users: { id: string; name: string; role: string; active?: boolean }[];
+  users: { id: string; name: string; email?: string; role: string; active?: boolean }[];
+  salesAssignPeople?: { id: string; name: string; email?: string; role?: string }[];
 }) {
   if (task.stage === "DATA_VALIDATION") {
     return (
@@ -392,14 +406,16 @@ function TaskForm({
     );
   }
   if (task.stage === "RELEVANCE") {
-    // Vishesh + Harshvardhan are also assignable as Sales owner at relevance approve.
+    // Prefer server list (always includes Vishesh + Harshvardhan). Fall back to client filter.
     const salesExtra = new Set(["vishesh.h@refex.co.in", "harshvardhan.dugar@refex.co.in"]);
-    const salesPeople = users
-      .filter(
-        (user) =>
-          user.active !== false &&
-          (user.role === "SALES" || salesExtra.has(String(user.email || "").toLowerCase())),
-      )
+    const salesPeople = (salesAssignPeople.length
+      ? salesAssignPeople
+      : users.filter(
+          (user) =>
+            user.active !== false &&
+            (user.role === "SALES" || salesExtra.has(String(user.email || "").toLowerCase())),
+        )
+    )
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name));
     return <RelevanceReview taskId={task.id} tenderId={tenderId} ctx={ctx} salesPeople={salesPeople} />;
