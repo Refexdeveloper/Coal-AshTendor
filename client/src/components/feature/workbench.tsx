@@ -230,7 +230,7 @@ export function TaskCards({
   bgRequiresBoth: boolean;
   canSendBack?: boolean;
   canAssign?: boolean;
-  users?: { id: string; name: string; role: string; active?: boolean }[];
+  users?: { id: string; name: string; email?: string; role: string; active?: boolean }[];
   ctx: TaskContext;
 }) {
   if (!tasks.length) return <p className="panel empty">No open tasks on this tender.</p>;
@@ -392,8 +392,8 @@ function TaskForm({
     );
   }
   if (task.stage === "RELEVANCE") {
-    // Vishesh (DEPT_HEAD) is also assignable as Sales owner at relevance approve.
-    const salesExtra = new Set(["vishesh.h@refex.co.in"]);
+    // Vishesh + Harshvardhan are also assignable as Sales owner at relevance approve.
+    const salesExtra = new Set(["vishesh.h@refex.co.in", "harshvardhan.dugar@refex.co.in"]);
     const salesPeople = users
       .filter(
         (user) =>
