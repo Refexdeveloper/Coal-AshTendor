@@ -713,7 +713,7 @@ export function ocrResultEmail() {
 /**
  * Emails the Unfyd ExtractData result for one uploaded file to the OCR result inbox only
  * (sathishkumar.r@refex.co.in by default). Extracted fields + the Unfyd result JSON are
- * shown in the mail body; the same JSON is also attached. Nobody else is on To / CC.
+ * The mail body is Unfyd's response JSON, unchanged, and the same JSON is attached. Nobody else is on To / CC.
  */
 export async function mailOcrResult(tenderId: string, fileName: string, raw: string) {
   const email = ocrResultEmail();
@@ -726,14 +726,7 @@ export async function mailOcrResult(tenderId: string, fileName: string, raw: str
   } catch {
     /* keep raw text when Unfyd did not return JSON */
   }
-  const { extractedFieldsForMail } = await import("./ocr");
-  const extracted = extractedFieldsForMail(raw);
-  const fieldBlock = extracted.lines.length
-    ? `Extracted fields (${extracted.lines.length}):\n${extracted.lines.map((line, index) => `${index + 1}. ${line}`).join("\n")}`
-    : extracted.error
-      ? `Unfyd note: ${extracted.error}`
-      : "Unfyd returned no extracted field values.";
-  // Keep the Unfyd JSON in the body so it is visible in Gmail without opening the attachment.
+  // The body is Unfyd's response itself. Do not rewrite ERROR_MESSAGE into a portal note.
   const jsonLimit = 80_000;
   const jsonBlock =
     pretty.length > jsonLimit
@@ -742,12 +735,7 @@ export async function mailOcrResult(tenderId: string, fileName: string, raw: str
   const { appLink } = await import("./refexone");
   const link = appLink(`/tenders/${tender.id}?tab=details`);
   const subject = `${tender.recordId} Unfyd OCR result · ${fileName}`;
-  const body = [
-    `Unfyd OCR extraction for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`,
-    fieldBlock,
-    "Unfyd result JSON:",
-    jsonBlock,
-  ].join("\n\n");
+  const body = [`Unfyd response for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`, jsonBlock].join("\n\n");
   const text = `${body}\n\n${link}`;
   const safeName = fileName.replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_").slice(0, 80) || "document";
   const jsonName = `${tender.recordId}-${safeName}-unfyd-ocr.json`;

@@ -73,6 +73,10 @@ const ADDED_COLUMNS: Record<string, [string, string][]> = {
     ["maxImports", "INTEGER NOT NULL DEFAULT 25"],
   ],
   WorkflowTask: [["reminder1hSent", "BOOLEAN NOT NULL DEFAULT false"]],
+  TenderDocument: [
+    // Unfyd's raw ExtractData JSON. Existing databases were created before this column.
+    ["ocrJson", "LONGTEXT NOT NULL DEFAULT ('')"],
+  ],
   NotificationLog: [
     ["deliveredTo", "VARCHAR(191) NOT NULL DEFAULT ''"],
     ["messageId", "VARCHAR(255) NOT NULL DEFAULT ''"],
