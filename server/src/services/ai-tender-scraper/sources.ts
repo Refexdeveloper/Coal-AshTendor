@@ -525,6 +525,12 @@ export const AI_WEBSITES: AiWebsite[] = [
     "classification": "Private"
   },
   {
+    "name": "Adhunik Power & Natural Resources Ltd (APNRL)",
+    "url": "https://www.adhunikpower.com/tender.html",
+    "host": "www.adhunikpower.com",
+    "classification": "Private"
+  },
+  {
     "name": "AMR India",
     "url": "https://www.amrindia.com/",
     "host": "www.amrindia.com",
