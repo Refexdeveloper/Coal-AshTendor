@@ -165,6 +165,8 @@ type TrackInput = {
   costingStatus: string;
   emdStatus: string;
   bidStatus: string;
+  /** When set and still in the future, do not show the red “Deadline missed” stop. */
+  bidSubmissionEnd?: Date | string | null;
 };
 
 const SUBMITTED = ["BID_EVIDENCE_PENDING", "BID_EVIDENCE_RECORDED", "WON", "LOST"];
@@ -185,7 +187,10 @@ export function stagesFor(t: TrackInput, crew: Crew, timeZone = "Asia/Kolkata", 
   const emdDone = ["COMPLETED", "SUBMITTED_EVIDENCE"].includes(t.emdStatus);
   const submitted = SUBMITTED.includes(t.overallStatus);
   const ready = t.overallStatus === "READY_TO_BID" || submitted;
-  const missed = t.overallStatus === "NOT_BID_DEADLINE_MISSED";
+  const deadlineMs = t.bidSubmissionEnd ? new Date(t.bidSubmissionEnd).getTime() : NaN;
+  const deadlineStillOpen = Number.isFinite(deadlineMs) && deadlineMs > Date.now();
+  // If the bid end was moved forward, never keep the red “Deadline missed” stop on the track.
+  const missed = t.overallStatus === "NOT_BID_DEADLINE_MISSED" && !deadlineStillOpen;
   const creator = crew.names.get(crew.createdById) ?? "";
   const validateState: StepState = validated ? "done" : "current";
   const relevanceState: StepState = rejected ? "failed" : approved ? "done" : validated && !halted ? "current" : halted ? "skipped" : "todo";

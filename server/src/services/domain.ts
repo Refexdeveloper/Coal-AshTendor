@@ -239,6 +239,10 @@ async function refreshMaster(tenderId: string, actor?: Actor, portal?: { note: s
       emdType,
     },
   });
+  // New bid end in the future → clear "Deadline missed" immediately (don't leave the red track stuck).
+  if (nextDeadline && nextDeadline.getTime() > Date.now() && tender.overallStatus === "NOT_BID_DEADLINE_MISSED") {
+    await reopenAfterDeadlineOpen(actor ?? { id: "", name: "System", email: "", role: "ADMIN", personKey: "system" }, tenderId);
+  }
   if (previous && next && previous !== next) {
     const detail = `${formatWhen(new Date(previous), calendar.timeZone)} → ${formatWhen(nextDeadline, calendar.timeZone)}`;
     await db.workflowTask.updateMany({
@@ -2463,7 +2467,8 @@ export async function reextractDocuments(actor: Actor, tenderId: string) {
   return failed.length;
 }
 
-async function extendMissedDeadline(actor: Actor, tenderId: string) {
+/** Reopen a tender stuck on "Not Bid — Deadline Missed" once the bid end date is in the future again. */
+async function reopenAfterDeadlineOpen(actor: Actor, tenderId: string) {
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender || tender.overallStatus !== "NOT_BID_DEADLINE_MISSED") return false;
   if (!tender.bidSubmissionEnd || tender.bidSubmissionEnd.getTime() <= Date.now()) return false;
@@ -2487,13 +2492,19 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
       closureReason: "",
     },
   });
-  if (closedAt) {
+  // Restore steps paused for the miss (comment match and/or closedAt window).
+  const paused = await db.workflowTask.findMany({ where: { tenderId, status: "CANCELLED" } });
+  const reopenIds = paused
+    .filter((task: { id: string; stage: string; comments: string; updatedAt: Date }) => {
+      if (/deadline missed/i.test(task.comments || "")) return true;
+      if (!closedAt) return false;
+      const at = new Date(task.updatedAt).getTime();
+      return at >= closedAt.getTime() - 30 * 60 * 1000 && at <= closedAt.getTime() + 30 * 60 * 1000;
+    })
+    .map((task: { id: string }) => task.id);
+  if (reopenIds.length) {
     await db.workflowTask.updateMany({
-      where: {
-        tenderId,
-        status: "CANCELLED",
-        updatedAt: { gte: new Date(closedAt.getTime() - 30 * 60 * 1000), lte: new Date(closedAt.getTime() + 30 * 60 * 1000) },
-      },
+      where: { id: { in: reopenIds } },
       data: { status: "IN_PROGRESS", completedAt: null, completedById: "" },
     });
   }
@@ -2502,16 +2513,22 @@ async function extendMissedDeadline(actor: Actor, tenderId: string) {
     data: { dueAt: tender.bidSubmissionEnd },
   });
   await db.bidSubmission.updateMany({ where: { tenderId }, data: { status: "NOT_YET_SUBMITTED" } });
-  await audit(db, {
-    tenderId,
-    actor,
-    action: "Deadline extended",
-    entity: "Tender",
-    detail: `Bid end date extended to ${formatWhen(tender.bidSubmissionEnd, (await getCalendar()).timeZone)}. The tender is open again.`,
-  });
+  if (actor.id) {
+    await audit(db, {
+      tenderId,
+      actor,
+      action: "Deadline extended",
+      entity: "Tender",
+      detail: `Bid end date extended to ${formatWhen(tender.bidSubmissionEnd, (await getCalendar()).timeZone)}. The tender is open again.`,
+    });
+  }
   await repairRelevanceAssignees(tenderId);
   if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
   return true;
+}
+
+async function extendMissedDeadline(actor: Actor, tenderId: string) {
+  return reopenAfterDeadlineOpen(actor, tenderId);
 }
 
 async function markMissed(tenderId: string, source: string) {
@@ -2774,6 +2791,17 @@ export async function processAutomation() {
     .map((item: string) => Number(item.trim()))
     .filter((item: number) => Number.isFinite(item) && item > 0)
     .sort((a: number, b: number) => b - a);
+  // Deadline was moved forward but status still says missed → clear the red track.
+  const stuckMissed = await db.tender.findMany({
+    where: { overallStatus: "NOT_BID_DEADLINE_MISSED", bidSubmissionEnd: { gt: now } },
+  });
+  for (const tender of stuckMissed) {
+    await reopenAfterDeadlineOpen(
+      { id: "", name: "System", email: "", role: "ADMIN", personKey: "system" },
+      tender.id,
+    );
+  }
+
   const tenders = await db.tender.findMany({
     where: { bidSubmissionEnd: { not: null }, overallStatus: { notIn: CLOSED_OVERALL } },
   });
