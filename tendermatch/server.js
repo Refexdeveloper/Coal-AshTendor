@@ -290,9 +290,10 @@ app.get("/api/dashboard", async (req, res) => {
       keepUnknownAmount: cfg.keepUnknownAmount,
       schedule: portal.scheduleInfo(cfg.dailyRunAt, cfg.refreshEveryHours, cfg.allWebsitesEveryHours, officeHours()),
       running: !!(job && job.running),
-      trigger: job && job.running ? job.trigger : null,
+      trigger: job && job.running ? job.trigger : (job && job.trigger) || null,
       progress: job && job.running ? job.events.filter((e) => e.type === "site-done").length : 0,
       total: job && job.running ? (job.events.find((e) => e.type === "start") || {}).sites || 0 : 0,
+      runError: job && !job.running && job.error ? job.error : "",
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

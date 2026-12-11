@@ -149,7 +149,7 @@ export function classifyEmd(fields: FieldRow[]) {
         ? "ISB"
         : form === "Demand Draft"
           ? "DD"
-          : form === "Online Payment"
+          : form === "NEFT/RTGS" || form === "Online Payment"
             ? "ONLINE"
             : form === "Other"
               ? "OTHER"
@@ -166,7 +166,7 @@ const EMD_PLAN = {
   ISB: { stage: "EMD_ISB", title: "Prepare ISB / surety bond", emdStatus: "PENDING_ISB" },
   EXEMPTION: { stage: "EMD_EXEMPTION", title: "Verify EMD exemption", emdStatus: "EXEMPTION_VERIFICATION" },
   DD: { stage: "EMD_OTHER", title: "Prepare demand draft", emdStatus: "IN_PROGRESS" },
-  ONLINE: { stage: "EMD_OTHER", title: "Prepare online EMD payment", emdStatus: "IN_PROGRESS" },
+  ONLINE: { stage: "EMD_OTHER", title: "Prepare NEFT/RTGS", emdStatus: "IN_PROGRESS" },
   OTHER: { stage: "EMD_OTHER", title: "Prepare EMD instrument", emdStatus: "IN_PROGRESS" },
   UNCLEAR: { stage: "EMD_CLARIFICATION", title: "Clarify EMD requirement", emdStatus: "CLARIFICATION_REQUIRED" },
 } as const;
@@ -1992,7 +1992,7 @@ export async function resolveEmdClarification(actor: Actor, taskId: string, choi
     kind === "ISB" ? "ISB / Surety Bond" :
     kind === "EXEMPTION" ? "Exemption" :
     kind === "DD" ? "Demand Draft" :
-    kind === "ONLINE" ? "Online Payment" : "Other";
+    kind === "ONLINE" ? "NEFT/RTGS" : "Other";
   const follow = await db.$transaction(async (tx) => {
     const closed = await tx.workflowTask.updateMany({
       where: { id: task.id, status: { in: OPEN_TASK } },
@@ -2055,7 +2055,7 @@ export function readinessChecklist(tender: ReadinessInput) {
           : "Relevance reviewers (Ash: Ranjana or Vishesh · Coal: Aditya)",
     },
     { label: "Final costing approved by the Department Head", gap: "Final costing is not approved by the Department Head.", ok: tender.costingStatus === "APPROVED", owner: "Costing team, then Department Head" },
-    { label: "EMD prepared and verified, or exemption documented", gap: "EMD is not prepared and verified, and no exemption is recorded.", ok: EMD_READY.includes(tender.emdStatus), owner: "Ranjana, Krishnananth / Surya (BG) or Sanjeev (ISB)" },
+    { label: "EMD prepared and verified, or exemption documented", gap: "EMD is not prepared and verified, and no exemption is recorded.", ok: EMD_READY.includes(tender.emdStatus), owner: "Krishnananth S and Surya M (BG, NEFT/RTGS, demand draft), Ranjana (exemption), or Sanjeev (ISB)" },
     {
       label: "Mandatory tender information validated",
       gap: conflicts.length

@@ -78,7 +78,7 @@ export const EMD_TYPE: Record<string, string> = {
   ISB: "ISB / Surety Bond",
   EXEMPTION: "Exemption",
   DD: "Demand Draft",
-  ONLINE: "Online Payment",
+  ONLINE: "NEFT/RTGS",
   OTHER: "Other instrument",
   UNCLEAR: "Unclear",
   NONE: "Not set",
@@ -123,7 +123,7 @@ export const STAGE_HELP: Record<string, string> = {
   EMD_BG: "Prepare the bank guarantee, record its reference and beneficiary, attach evidence and mark it verified.",
   EMD_ISB: "Prepare the ISB / surety bond, record its reference, attach evidence and mark it verified.",
   EMD_EXEMPTION: "Record why the exemption applies, attach the supporting certificate and mark it verified.",
-  EMD_OTHER: "Prepare the EMD instrument, record its reference, attach evidence and mark it verified.",
+  EMD_OTHER: "Prepare the NEFT/RTGS, demand draft, or other EMD instrument. Krishnananth S and Surya M record the reference, attach evidence and mark it verified.",
   EMD_CLARIFICATION: "Check the EMD requirement, choose the instrument, and upload the EMD document. The file is shown on the next step.",
   BID_SUBMISSION: "Submit on the portal before the deadline, then record the time, reference and acknowledgement here.",
 };

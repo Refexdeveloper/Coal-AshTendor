@@ -54,7 +54,7 @@ export const TENDER_FIELDS: FieldDef[] = [
     label: "EMD form process",
     type: "choice",
     critical: true,
-    options: ["Bank Guarantee", "ISB / Surety Bond", "Demand Draft", "Online Payment", "Exemption", "Other"],
+    options: ["Bank Guarantee", "ISB / Surety Bond", "Demand Draft", "NEFT/RTGS", "Online Payment", "Exemption", "Other"],
     synonyms: ["EMD form", "Form of EMD"],
   },
   {

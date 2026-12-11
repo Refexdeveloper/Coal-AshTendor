@@ -55,4 +55,25 @@ async function fetchPage(url, tries = 2, jar = null) {
   return { ok: false, status: 0, url, html: "", error: (lastErr && (lastErr.cause?.code || lastErr.message)) || "fetch failed" };
 }
 
-module.exports = { fetchPage };
+/** Download a notice PDF and return its text. Empty string when the file cannot be read. */
+async function pdfText(url) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.min(cfg.timeoutMs, 20000));
+  try {
+    const res = await fetch(String(url || "").trim(), { headers: HEADERS, dispatcher, redirect: "follow", signal: ctrl.signal });
+    if (!res.ok) return "";
+    const len = Number(res.headers.get("content-length") || 0);
+    if (len > 8_000_000) return "";
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.length || buf.length > 8_000_000) return "";
+    const pdfParse = require("pdf-parse");
+    const data = await pdfParse(buf);
+    return String(data.text || "").replace(/\s+/g, " ").trim().slice(0, 12000);
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+module.exports = { fetchPage, pdfText };

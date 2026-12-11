@@ -16,6 +16,7 @@ const CHOICE: Record<string, string> = {
   "ISB / Surety Bond": "ISB",
   Exemption: "EXEMPTION",
   "Demand Draft": "DD",
+  "NEFT/RTGS": "ONLINE",
   "Online Payment": "ONLINE",
   Other: "OTHER",
   "Other instrument": "OTHER",
@@ -472,7 +473,7 @@ function TaskForm({
             <option value="BG">Bank Guarantee</option>
             <option value="ISB">ISB / Surety Bond</option>
             <option value="DD">Demand Draft</option>
-            <option value="ONLINE">Online Payment</option>
+            <option value="ONLINE">NEFT/RTGS</option>
             <option value="EXEMPTION">Exemption</option>
             <option value="OTHER">Other</option>
           </select>

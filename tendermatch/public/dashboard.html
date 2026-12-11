@@ -405,15 +405,29 @@ document.querySelectorAll(".upl input[type=file]").forEach((inp) => inp.addEvent
 }));
 
 /* ---------- run all ---------- */
+let holdRunMsg = "";
 $("#runAll").addEventListener("click", async () => {
   $("#runAll").disabled = true;
+  holdRunMsg = "";
+  $("#runMsg").textContent = "Starting all websites…";
   let r, j;
   try { ({ r, j } = await api("/api/run-all", { method:"POST", headers:{ "Content-Type":"application/json" }, body: JSON.stringify({ recheck: $("#recheck").checked }) })); }
-  catch (e) { $("#runMsg").textContent = e.message; $("#runAll").disabled = false; return; }
-  if (!r.ok) { $("#runMsg").textContent = j.error || "Could not start"; $("#runAll").disabled = false; return; }
+  catch (e) {
+    holdRunMsg = e.message;
+    $("#runMsg").textContent = e.message;
+    $("#runAll").disabled = false;
+    return;
+  }
+  if (!r.ok) {
+    holdRunMsg = j.error || "Could not start";
+    $("#runMsg").textContent = holdRunMsg;
+    $("#runAll").disabled = false;
+    if (/already running/i.test(holdRunMsg) && D) { D.running = true; renderRunState(); }
+    return;
+  }
   liveLogs = [];
   liveTrigger = "all-websites";
-  D.running = true; D.trigger = "all-websites"; D.progress = 0; D.total = 0;
+  D.running = true; D.trigger = "all-websites"; D.progress = 0; D.total = 0; D.runError = "";
   renderRunState();
   renderLastRun([]);
 });
@@ -421,6 +435,11 @@ function renderRunState() {
   const on = D && D.running;
   $("#runAll").disabled = !!on;
   $("#runBar").hidden = !on;
+  if (!on && D && D.runError) holdRunMsg = D.runError;
+  if (!on && holdRunMsg) {
+    $("#runMsg").textContent = holdRunMsg;
+    return;
+  }
   if (on) {
     const pct = D.total ? Math.round((D.progress / D.total) * 100) : 2;
     $("#runBar i").style.width = pct + "%";
@@ -451,6 +470,8 @@ es.onmessage = (m) => {
   const e = JSON.parse(m.data);
   if (!D) return;
   if (e.type === "job-start") {
+    holdRunMsg = "";
+    D.runError = "";
     D.running = true; D.trigger = e.trigger; liveTrigger = e.trigger || ""; D.progress = 0; D.total = 0; D.active = []; liveLogs = [];
     renderLastRun([]);
   }
@@ -478,7 +499,11 @@ es.onmessage = (m) => {
   }
   if (e.type === "finished" || e.type === "error") {
     D.running = false;
-    if (e.type === "error") $("#runMsg").textContent = "Run stopped: " + e.message;
+    if (e.type === "error") {
+      holdRunMsg = "Run stopped: " + (e.message || "the search did not start");
+      D.runError = holdRunMsg;
+    }
+    if (e.type === "finished") holdRunMsg = "";
     if (e.type === "finished") {
       const logs = (e.siteLog && e.siteLog.length) ? e.siteLog : liveLogs;
       liveLogs = logs;
@@ -623,7 +648,7 @@ function renderResults() {
         <td class="small" style="white-space:nowrap">${esc(t.tender_id || t.reference_no || "—")}</td>
         <td class="small" style="min-width:160px"><div class="clamp">${esc(t.organization)}</div></td>
         <td class="small" style="min-width:140px">${esc(t.keyword)}<div class="muted">${esc(t.category)}</div></td>
-        <td class="num">${t.amountCrore != null ? cr(t) : ""}<div><span class="pill ${sc}">${sl}</span></div></td>
+        <td class="num">${t.amountCrore != null ? cr(t) : ""}${t.amount_text ? `<div class="muted">${esc(t.amount_text)}</div>` : ""}<div><span class="pill ${sc}">${sl}</span></div></td>
         <td class="small" style="white-space:nowrap">${esc(t.closing_date || "—")}</td>
         <td class="small">${esc(t.portal)}</td>
         <td>${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Open ↗</a>` : '<span class="muted small">no link</span>'}</td></tr>`;

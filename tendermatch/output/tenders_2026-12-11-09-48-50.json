@@ -1,0 +1,50 @@
+{
+  "tenders": [
+    {
+      "heading": "ASH",
+      "keyword": "coal work",
+      "minCrore": 2,
+      "maxCrore": null,
+      "title": "E-auction scheduled on dtd. 22.12.2026 for sale of Coal Mill Reject (CMR) at Koradi, TPS. Download",
+      "reference_no": null,
+      "organization": "MAHAGENCO",
+      "amountInr": 200000,
+      "amount_text": null,
+      "emd_inr": null,
+      "closing_date": "22.12.2026",
+      "published_date": "22.12.2026",
+      "state": null,
+      "location": null,
+      "portal": "MAHAGENCO",
+      "classification": "State Government",
+      "link": "https://www.mahagenco.in/uploade/CMR%20e-Auction%20Notice%20Koradi%20dtd.22.12.2026_2026121113475400.pdf",
+      "source": "https://www.mahagenco.in/list_of_e_auction",
+      "reason": "Amount, date and auction number read from the notice PDF.",
+      "relevance": 82,
+      "tender_id": null,
+      "portal_url": "https://www.mahagenco.in/list_of_e_auction",
+      "search_url": null,
+      "amountCrore": 0.02,
+      "status": "Below threshold"
+    }
+  ],
+  "siteLog": [
+    {
+      "name": "MAHAGENCO",
+      "url": "https://www.mahagenco.in/list_of_e_auction",
+      "classification": "State Government",
+      "originalUrl": "https://www.mahagenco.in",
+      "result": "New tenders found",
+      "status": 200,
+      "blocks": 145,
+      "hits": 53,
+      "relevant": 1,
+      "note": "Also scanned tender pages: https://www.mahagenco.in/auction . 52 already checked earlier – skipped. Matched by keyword and amount (no AI key on the server). Read 1 notice PDF for amount, date and auction number. ",
+      "discovered": 53,
+      "matched": 52,
+      "rejected": 1,
+      "skipped": 52,
+      "siteKey": "https://www.mahagenco.in"
+    }
+  ]
+}

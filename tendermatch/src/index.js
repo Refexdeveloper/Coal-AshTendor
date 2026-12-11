@@ -9,9 +9,9 @@
 const pLimit = require("p-limit");
 const cfg = require("./config");
 const { loadWebsites, loadKeywords } = require("./loadInputs");
-const { fetchPage } = require("./fetchPage");
+const { fetchPage, pdfText } = require("./fetchPage");
 const cheerio = require("cheerio");
-const { extractBlocks, pageText, matchKeywords, matchBroad, findAmountINR, findDates, norm } = require("./extract");
+const { extractBlocks, pageText, matchKeywords, matchBroad, findAmountINR, findDates, noticeFacts, norm } = require("./extract");
 const { classifyCandidates, extractDetail, verifyTenders } = require("./ai");
 const { writeReport } = require("./report");
 const store = require("./store");
@@ -112,6 +112,25 @@ function localClassify(c, headings) {
     state: null,
     reason: "Matched your keyword filter; amount and dates read from the portal listing.",
   };
+}
+
+function applyNotice(tender, text) {
+  const facts = noticeFacts(text);
+  if (tender.amountInr == null && facts.amountInr != null) {
+    tender.amountInr = facts.amountInr;
+    tender.amount_text = facts.amount_text || tender.amount_text;
+  }
+  tender.closing_date = tender.closing_date || facts.closing_date;
+  tender.published_date = tender.published_date || facts.published_date;
+  tender.reference_no = tender.reference_no || facts.reference_no;
+  if (!tender.tender_id && facts.reference_no) tender.tender_id = facts.reference_no;
+}
+
+async function htmlDetail(url, jar) {
+  const page = await fetchPage(url, 1, jar);
+  if (!page.ok || !page.html) return "";
+  if (/pdf/i.test(page.type)) return pdfText(page.url || url);
+  return pageText(page.html);
 }
 
 function dayValue(s) {
@@ -327,9 +346,10 @@ async function finishSite(site, keywords, headings, log, blocks, sourceUrl, jar)
     const before = candidates.length;
     candidates = candidates.filter((c) => {
       const v = store.checkedVerdict(c.text);
-      if (v === 1) log.matched++;
-      else if (v === 0) log.rejected++;
-      return v == null;
+      if (v === 0) { log.rejected++; return false; }
+      // A title already seen still needs another pass when its notice was never opened.
+      if (v === 1 && !store.noticeMissing(site.name, c.text)) { log.matched++; return false; }
+      return true;
     });
     log.skipped = before - candidates.length;
     if (log.skipped) log.note += `${log.skipped} already checked earlier – skipped. `;
@@ -342,17 +362,25 @@ async function finishSite(site, keywords, headings, log, blocks, sourceUrl, jar)
 
   // 2) AI: is it a real relevant tender? extract value, amount and dates.
   // If OpenAI is unavailable, keep keyword matches and fill amount/dates locally.
+  // Do this before calling the API so a missing key does not wait on retries.
   let ai;
   let aiFailed = false;
-  try {
-    ai = await classifyCandidates(site, candidates, headings);
-  } catch (e) {
+  if (!cfg.openaiKey) {
     aiFailed = true;
-    log.note += `AI unavailable (${friendlyError(e.message)}) – keyword/amount/date match used. `;
+    log.note += "Matched by keyword and amount (no AI key on the server). ";
     ai = candidates.map((c) => localClassify(c, headings));
+  } else {
+    try {
+      ai = await classifyCandidates(site, candidates, headings);
+    } catch (e) {
+      aiFailed = true;
+      log.note += `AI unavailable (${friendlyError(e.message)}) – keyword/amount/date match used. `;
+      ai = candidates.map((c) => localClassify(c, headings));
+    }
   }
   const tenders = [];
   let detailFetches = 0;
+  let pdfReads = 0;
   let rejected = 0, expired = 0, already = 0, removed = 0;
   for (const r of ai) {
     const c = candidates.find((x) => x.id === r.id);
@@ -377,34 +405,53 @@ async function finishSite(site, keywords, headings, log, blocks, sourceUrl, jar)
       tender_id: (c.text.match(/\[(\d{4}_[A-Z0-9]+_\d+_\d+)\]/) || [])[1] || (c.text.match(/(GEM\/\d{4}\/[BR]\/\d+)/) || [])[1] || null,
       portal_url: site.url, search_url: site.searchUrl || null,
     };
-    if (cfg.skipExpired && isStale(t)) { expired++; continue; }
-    if (store.hasTender(t)) { store.addTender(t); already++; continue; }
-    // 3) No value on listing? open the tender detail page and let AI read it
-    if (!t.amountInr && c.link && cfg.followDetails && detailFetches < cfg.maxDetailPerSite && c.link !== sourceUrl) {
-      detailFetches++;
-      const d = await fetchPage(c.link, 1, jar);
-      if (d.ok && d.html) {
-        const text = pageText(d.html);
-        const local = findDates(text);
-        t.amountInr = t.amountInr ?? findAmountINR(text);
-        t.closing_date = t.closing_date || local.closing_date;
-        t.published_date = t.published_date || local.published_date;
-        try {
-          const det = await extractDetail(`Tender: ${t.title}\n\nPage text:\n${text}`);
-          t.amountInr = det.amount_inr ?? t.amountInr ?? findAmountINR(text);
-          t.amount_text = det.amount_text || t.amount_text;
-          t.emd_inr = det.emd_inr ?? t.emd_inr;
-          t.closing_date = det.closing_date || t.closing_date;
-          t.reference_no = det.reference_no || t.reference_no;
-          t.location = det.location || t.location;
-          t.published_date = det.published_date || t.published_date;
-          t.state = det.state || t.state;
-          if (det.organization) t.organization = det.organization;
-        } catch (e) { /* keep listing / local dates and amount */ }
+    applyNotice(t, `${t.title || ""} ${c.text || ""}`);
+    const saved = store.getTender(t);
+    const savedAmountOk = saved && saved.amountInr != null && (saved.amount_text || saved.amountInr >= 1e7);
+    if (saved && saved.noticeRead && savedAmountOk && saved.closing_date) {
+      t.amountInr = t.amountInr ?? saved.amountInr;
+      t.amount_text = t.amount_text || saved.amount_text;
+      t.closing_date = t.closing_date || saved.closing_date;
+      t.published_date = t.published_date || saved.published_date;
+      t.reference_no = t.reference_no || saved.reference_no;
+      t.tender_id = t.tender_id || saved.tender_id;
+    } else if (c.link && c.link !== sourceUrl && cfg.followDetails && (!t.amountInr || !t.closing_date)) {
+      // The public list is often only a title. Amount, date and auction number are inside the notice.
+      const isPdf = /\.pdf(\s*$|\?|#)/i.test(String(c.link).trim());
+      const room = isPdf ? pdfReads < cfg.maxPdfPerSite : detailFetches < cfg.maxDetailPerSite;
+      if (room) {
+        if (isPdf) pdfReads++;
+        else detailFetches++;
+        t.noticeRead = true;
+        const text = isPdf ? await pdfText(c.link) : await htmlDetail(c.link, jar);
+        if (text) {
+          applyNotice(t, text);
+          if (isPdf) t.reason = "Amount, date and auction number read from the notice PDF.";
+          if (!isPdf && cfg.openaiKey) {
+            try {
+              const det = await extractDetail(`Tender: ${t.title}\n\nPage text:\n${text}`);
+              t.amountInr = det.amount_inr ?? t.amountInr ?? findAmountINR(text);
+              t.amount_text = det.amount_text || t.amount_text;
+              t.emd_inr = det.emd_inr ?? t.emd_inr;
+              t.closing_date = det.closing_date || t.closing_date;
+              t.reference_no = det.reference_no || t.reference_no;
+              t.location = det.location || t.location;
+              t.published_date = det.published_date || t.published_date;
+              t.state = det.state || t.state;
+              if (det.organization) t.organization = det.organization;
+            } catch { /* listing text and notice figures stay */ }
+          }
+        }
       }
     }
     t.amountCrore = t.amountInr ? +(t.amountInr / 1e7).toFixed(2) : null;
     t.status = amountStatus(t.amountCrore, t.minCrore, t.maxCrore);
+    if (cfg.skipExpired && isStale(t)) {
+      expired++;
+      store.addTender(t);
+      continue;
+    }
+    if (store.hasTender(t)) { store.addTender(t); already++; continue; }
     tenders.push(t);
   }
   // 4) Fixed rules + second strict AI check on the unclear ones – removes false items
@@ -412,7 +459,7 @@ async function finishSite(site, keywords, headings, log, blocks, sourceUrl, jar)
     const before = tenders.length;
     const verdict = tenders.map((t) => ruleCheck(t.title));
     const unclear = tenders.filter((t, i) => verdict[i] === "ai");
-    const keep = unclear.length ? await verifyTenders(unclear).catch(() => null) : new Set();
+    const keep = cfg.openaiKey && unclear.length ? await verifyTenders(unclear).catch(() => null) : null;
     const kept = tenders.filter((t, i) => verdict[i] === "yes" || (verdict[i] === "ai" && (!keep || keep.has(unclear.indexOf(t)))));
     tenders.length = 0;
     tenders.push(...kept);
@@ -423,6 +470,7 @@ async function finishSite(site, keywords, headings, log, blocks, sourceUrl, jar)
   if (removed) log.note += `${removed} earlier matches removed after AI re-check. `;
   if (runOpts.recheck && !aiFailed) log.note += "Re-checked with AI. ";
   if (rejected) log.note += `${rejected} doubtful AI matches dropped. `;
+  if (pdfReads) log.note += `Read ${pdfReads} notice PDF${pdfReads === 1 ? "" : "s"} for amount, date and auction number. `;
   if (expired) log.note += `${expired} expired dropped. `;
   if (already) log.note += `${already} already found earlier. `;
   log.relevant = tenders.length;
@@ -459,9 +507,14 @@ async function runScrape(opts = {}) {
   // GeM / CSPGCL first so keyword live feeds appear quickly.
   sites.sort((a, b) => Number(isGemSite(b) || isCspgclSite(b)) - Number(isGemSite(a) || isCspgclSite(a)));
   const onlyLiveApis = sites.length > 0 && sites.every((s) => isGemSite(s) || isCspgclSite(s));
-  if (!cfg.openaiKey && !onlyLiveApis) throw new Error("OPENAI_API_KEY missing in .env");
+  // A missing key must not cancel Run all websites. Each portal still matches keywords and amounts;
+  // AI classification is used when the key works, and skipped when it does not.
+  if (!cfg.openaiKey && !onlyLiveApis) {
+    console.warn("[tendermatch] OPENAI_API_KEY is not set – matching by keyword and amount only.");
+  }
+  if (!sites.length) throw new Error("No websites to run. Check the website master file.");
   if (!(await networkCheck())) {
-    throw new Error("No internet access from this terminal. If you started the app inside Cursor/VS Code sandbox, open the macOS Terminal app and run: npm start");
+    console.warn("[tendermatch] Network check did not reach a test site; continuing so each website reports its own result.");
   }
 
   let keywords = (await loadKeywords(cfg.keywordsFile)).map((k) => ({ ...k, n: norm(k.keyword) }));

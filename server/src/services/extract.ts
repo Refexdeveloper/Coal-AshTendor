@@ -51,7 +51,8 @@ export function canonicalize(field: FieldDef, raw: string) {
       if (/\bbank guarantee\b|\bbg\b/.test(lower)) return { value: "Bank Guarantee", mapped: true };
       if (/\bsurety\b|\bisb\b/.test(lower)) return { value: "ISB / Surety Bond", mapped: true };
       if (/\bdemand draft\b|\bdd\b/.test(lower)) return { value: "Demand Draft", mapped: true };
-      if (/online payment|neft|rtgs/.test(lower)) return { value: "Online Payment", mapped: true };
+      if (/neft|rtgs/.test(lower)) return { value: "NEFT/RTGS", mapped: true };
+      if (/online payment/.test(lower)) return { value: "Online Payment", mapped: true };
       if (/\bexempt/.test(lower)) return { value: "Exemption", mapped: true };
     }
     if (field.key === "submission_mode") {

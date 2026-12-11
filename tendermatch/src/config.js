@@ -29,6 +29,8 @@ module.exports = {
   siteTimeoutMs: num(process.env.SITE_TIMEOUT_MS, 180000), // 3 min normal portals
   gemSiteTimeoutMs: num(process.env.GEM_SITE_TIMEOUT_MS, 480000), // 8 min GeM / CSPGCL
   maxDetailPerSite: num(process.env.MAX_DETAIL_PER_SITE, 15),
+  // Title lists that only link a PDF (MAHAGENCO and similar). Amount and date are inside the file.
+  maxPdfPerSite: num(process.env.MAX_PDF_PER_SITE, 40),
   maxCandidatesPerSite: num(process.env.MAX_CANDIDATES_PER_SITE, 120),
   maxNicOrgs: num(process.env.MAX_NIC_ORGS, 60),
   followDetails: bool(process.env.FOLLOW_DETAILS, true),

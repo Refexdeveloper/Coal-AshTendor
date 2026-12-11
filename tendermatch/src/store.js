@@ -51,28 +51,84 @@ function checkedVerdict(text) { const c = load().checked[blockKey(text)]; return
 function markChecked(text, relevant) { load().checked[blockKey(text)] = { r: relevant ? 1 : 0, at: Date.now() }; }
 
 function hasTender(t) { const s = load(); const k = tenderKey(t); return !!(s.tenders[k] || (s.expired && s.expired[k])); }
-function addTender(t) {
+/** True when this listing was saved without the amount or the closing date from the notice. */
+function noticeMissing(portal, text) {
+  const lt = normText(text);
+  const rows = Object.values(load().tenders || {});
+  const hit = rows.find((t) => {
+    if ((t.portal || "") !== portal) return false;
+    const tt = normText(t.title);
+    const a = tt.slice(0, 80);
+    const b = lt.slice(0, 80);
+    return a.length >= 24 && (lt.includes(a) || tt.includes(b));
+  });
+  if (!hit) return true;
+  if (hit.noticeRead && hit.closing_date) return false;
+  const weakAmount = hit.amountInr != null && !hit.amount_text && hit.amountInr < 1e7;
+  return !hit.closing_date || hit.amountInr == null || weakAmount;
+}
+function getTender(t) {
   const s = load();
   const k = tenderKey(t);
+  return (s.tenders && s.tenders[k]) || (s.expired && s.expired[k]) || null;
+}
+function looseTitle(s) {
+  return normText(s).replace(/\bdownload\b/g, " ").replace(/\s+/g, " ").trim();
+}
+function sameSite(a, b) {
+  const left = `${a.portal || ""} ${a.organization || ""}`.toLowerCase();
+  const right = `${b.portal || ""} ${b.organization || ""}`.toLowerCase();
+  if (left.trim() && left.trim() === right.trim()) return true;
+  return /mahagenco|chandrapur/.test(left) && /mahagenco|chandrapur/.test(right);
+}
+function addTender(t) {
+  const s = load();
   const now = new Date().toISOString();
-  if (s.tenders[k]) {
-    const cur = s.tenders[k];
-    cur.lastSeen = now;
-    // Refresh missing listing fields so dates/amounts appear after a later keyword run.
-    for (const f of ["published_date", "closing_date", "opening_date", "amountInr", "amountCrore", "amount_text", "minCrore", "status", "keyword", "heading", "reference_no", "organization", "title"]) {
-      if ((cur[f] == null || cur[f] === "") && t[f] != null && t[f] !== "") cur[f] = t[f];
+  const loose = looseTitle(t.title);
+  if (loose.length >= 24) {
+    for (const bucket of [s.tenders, s.expired]) {
+      if (!bucket) continue;
+      for (const [key, cur] of Object.entries(bucket)) {
+        if (!sameSite(cur, t) || looseTitle(cur.title) !== loose) continue;
+        if (key !== tenderKey(t) && s.tenders[tenderKey(t)] && s.tenders[tenderKey(t)] !== cur) continue;
+        if (bucket === s.expired) {
+          s.tenders[key] = cur;
+          delete s.expired[key];
+        }
+        return updateTender(s, key, cur, t, now);
+      }
     }
-    if (t.amountInr != null && (cur.amountInr == null || cur.status === "Amount not found")) {
-      cur.amountInr = t.amountInr;
-      cur.amountCrore = t.amountCrore;
-      cur.amount_text = t.amount_text || cur.amount_text;
-      cur.status = t.status || cur.status;
-      cur.minCrore = t.minCrore ?? cur.minCrore;
-    }
-    return false;
   }
+  const k = tenderKey(t);
+  if (s.expired && s.expired[k] && !s.tenders[k]) {
+    s.tenders[k] = s.expired[k];
+    delete s.expired[k];
+  }
+  if (s.tenders[k]) return updateTender(s, k, s.tenders[k], t, now);
   s.tenders[k] = { ...t, key: k, firstSeen: now, lastSeen: now };
   return true;
+}
+function updateTender(s, k, cur, t, now) {
+  if (s.tenders[k] !== cur) s.tenders[k] = cur;
+  cur.lastSeen = now;
+  // Refresh missing listing fields so dates/amounts appear after a later keyword run.
+  for (const f of ["published_date", "closing_date", "opening_date", "amountInr", "amountCrore", "amount_text", "minCrore", "status", "keyword", "heading", "reference_no", "tender_id", "organization", "title", "noticeRead", "reason"]) {
+    if ((cur[f] == null || cur[f] === "") && t[f] != null && t[f] !== "") cur[f] = t[f];
+  }
+  if (t.noticeRead && t.amountInr == null && cur.amountInr != null && !cur.amount_text && cur.amountInr < 1e7) {
+    cur.amountInr = null;
+    cur.amountCrore = null;
+    cur.status = "Amount not found";
+  }
+  if (t.amountInr != null && (cur.amountInr == null || cur.status === "Amount not found" || (t.amount_text && !cur.amount_text))) {
+    cur.amountInr = t.amountInr;
+    cur.amountCrore = t.amountCrore;
+    cur.amount_text = t.amount_text || cur.amount_text;
+    cur.status = t.status || cur.status;
+    cur.minCrore = t.minCrore ?? cur.minCrore;
+  }
+  if (t.noticeRead) cur.noticeRead = true;
+  return false;
 }
 /** Move expired/old tenders out of the saved list (kept in store.expired, never shown as new again). */
 function pruneTenders(isStale) {
@@ -104,7 +160,7 @@ function dropByListing(portal, text, reason) {
 function allTenders() { return Object.values(load().tenders); }
 function stats() { const s = load(); return { checked: Object.keys(s.checked).length, tenders: Object.keys(s.tenders).length }; }
 
-module.exports = { load, save, pruneTenders, dropByListing, isChecked, checkedVerdict, markChecked, hasTender, addTender, allTenders, tenderKey, stats };
+module.exports = { load, save, pruneTenders, dropByListing, isChecked, checkedVerdict, markChecked, hasTender, getTender, noticeMissing, addTender, allTenders, tenderKey, stats };
 
 /* ---------- Scraping logs: latest status per website + run history (data/site_status.json, data/runs.json) ---------- */
 const DATA = () => dataDir();

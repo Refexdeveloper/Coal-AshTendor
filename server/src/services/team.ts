@@ -217,7 +217,15 @@ export async function plannedOwners(tender: RoutingTender & { emdType?: string |
   const stages = ["DATA_VALIDATION", "RELEVANCE", "DRAFT_COSTING", "SALES_INPUT", "FINAL_COSTING", "DEPT_APPROVAL", "EMD_CLARIFICATION", "BID_SUBMISSION"];
   // Until the EMD type is known, either the BG team or the ISB owner may prepare it.
   const instrument =
-    tender.emdType === "ISB" ? ownerEmails("EMD_ISB", tender) : tender.emdType === "UNCLEAR" || !tender.emdType ? [...ownerEmails("EMD_BG", tender), ...ownerEmails("EMD_ISB", tender)] : ownerEmails("EMD_BG", tender);
+    tender.emdType === "ISB"
+      ? ownerEmails("EMD_ISB", tender)
+      : tender.emdType === "EXEMPTION"
+        ? ownerEmails("EMD_EXEMPTION", tender)
+        : tender.emdType === "ONLINE" || tender.emdType === "DD" || tender.emdType === "OTHER"
+          ? ownerEmails("EMD_OTHER", tender)
+          : tender.emdType === "UNCLEAR" || !tender.emdType
+            ? [...ownerEmails("EMD_BG", tender), ...ownerEmails("EMD_ISB", tender)]
+            : ownerEmails("EMD_BG", tender);
   const wanted = new Map([...stages.map((stage) => [stage, ownerEmails(stage, tender)] as const), ["EMD_INSTRUMENT", instrument] as const]);
   // Sales input is empty until relevance picks one person — never list the whole state team as if they own it.
   wanted.set("SALES_INPUT", []);
