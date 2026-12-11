@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { readFileSync } from "fs";
 import path from "path";
 import { safeName, storageKey } from "./files";
+import { publicBase } from "./refexone";
 import { repoRoot } from "../utils/root";
 
 const LINK_MS = 15 * 60 * 1000;
@@ -16,14 +17,35 @@ function sign(payload: string) {
   return createHmac("sha256", secret()).update(payload).digest("base64url");
 }
 
+/** A base Unfyd can download from. Localhost is refused — Unfyd cannot open this machine. */
+function reachableBase(value: string) {
+  const trimmed = value.trim().replace(/\/$/, "");
+  if (!trimmed) return "";
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    if (/localhost|127\.0\.0\.1|0\.0\.0\.0/i.test(url.hostname)) return "";
+    return trimmed;
+  } catch {
+    return "";
+  }
+}
+
 export function ocrPublicBase() {
   try {
-    const published = readFileSync(path.join(repoRoot(), "data", "ocr-public-base.txt"), "utf8").trim();
-    if (published) return published.replace(/\/$/, "");
+    const published = readFileSync(path.join(repoRoot(), "data", "ocr-public-base.txt"), "utf8");
+    const fromFile = reachableBase(published);
+    if (fromFile) return fromFile;
   } catch {
-    // No published address yet; fall through to env.
+    // No tunnel address; fall through to env, then the live app.
   }
-  return (process.env.OCR_PUBLIC_BASE_URL || process.env.APP_URL || "http://localhost:5173").replace(/\/$/, "");
+  return (
+    reachableBase(process.env.OCR_PUBLIC_BASE_URL || "") ||
+    reachableBase(process.env.PUBLIC_APP_URL || "") ||
+    reachableBase(process.env.APP_URL || "") ||
+    reachableBase(process.env.FRONTEND_URL || "") ||
+    publicBase()
+  );
 }
 
 /** Short-lived link the OCR service can download. The path is signed, not guessed. */
