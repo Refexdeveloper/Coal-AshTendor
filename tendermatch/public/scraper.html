@@ -17,6 +17,16 @@
   .card h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 10px; }
   .grid { display:grid; grid-template-columns: 1fr 1.4fr 1fr; gap:16px; }
   @media (max-width: 1000px) { .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 700px) {
+    header { flex-wrap:wrap; padding:12px; gap:8px; }
+    header a { margin-left:0 !important; }
+    main { padding:12px; }
+    .progress { min-width:0; flex:1 1 100%; }
+    .row { align-items:stretch; }
+    #q { max-width:none !important; width:100%; }
+    td.title { min-width:160px; max-width:70vw; }
+    .stat { min-width:0; flex:1 1 140px; }
+  }
   label.chk { display:flex; gap:8px; align-items:center; padding:3px 0; cursor:pointer; }
   label.chk small { color:var(--muted); margin-left:auto; }
   input[type=text], input[type=number] { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:7px; font:inherit; }
