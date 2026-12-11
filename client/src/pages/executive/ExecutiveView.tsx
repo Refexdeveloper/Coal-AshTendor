@@ -59,8 +59,8 @@ const SHORT: Record<string, [string, string]> = {
   BID_EVIDENCE_RECORDED: ["In evaluation", "amber"],
   WON: ["Awarded", "green"],
   LOST: ["Lost", "red"],
-  REJECTED_CLOSED: ["Rejected", "gray"],
-  NOT_BID_DEADLINE_MISSED: ["Missed", "red"],
+  REJECTED_CLOSED: ["Relevance rejected", "red"],
+  NOT_BID_DEADLINE_MISSED: ["Deadline missed", "red"],
   CLOSED_BUSINESS: ["Closed", "gray"],
   CANCELLED: ["Cancelled", "gray"],
 };
@@ -172,6 +172,7 @@ const CARD_LABEL: Record<string, string> = {
   bids: "Bids submitted",
   won: "Awarded tenders",
   lost: "Lost tenders",
+  rejected: "Rejected tenders",
   eval: "In evaluation",
   due: "Upcoming deadlines",
   today: "New tenders today",
@@ -365,6 +366,10 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   const active = tenders.filter((tender) => !CLOSED.includes(tender.overallStatus));
   const won = tenders.filter((tender) => tender.overallStatus === "WON").length;
   const lost = tenders.filter((tender) => tender.overallStatus === "LOST").length;
+  const rejectedRows = tenders.filter((tender) => tender.overallStatus === "REJECTED_CLOSED" || tender.overallStatus === "NOT_BID_DEADLINE_MISSED");
+  const relevanceRejected = rejectedRows.filter((tender) => tender.overallStatus === "REJECTED_CLOSED").length;
+  const notParticipated = rejectedRows.filter((tender) => tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && /not participated/i.test(tender.closureReason)).length;
+  const deadlineMissed = rejectedRows.filter((tender) => tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && !/not participated/i.test(tender.closureReason)).length;
   const bidsSubmitted = tenders.filter((tender) => tender.bidStatus.startsWith("BID_SUBMITTED")).length;
   const inEvaluation = tenders.filter((tender) => SUBMITTED.includes(tender.overallStatus)).length;
   const upcoming = active
@@ -386,6 +391,18 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
     { key: "bids", label: "Bids submitted", fx: "send" as CardFx, value: bidsSubmitted, note: "Bids submitted", icon: "clock", tone: "violet", href: cardHref("bids") },
     { key: "won", label: "Awarded tenders", fx: "award" as CardFx, value: won, note: "Successfully awarded", icon: "trophy", tone: "green", href: cardHref("won") },
     { key: "lost", label: "Lost tenders", fx: "lost" as CardFx, value: lost, note: "Not awarded", icon: "cross", tone: "red", href: cardHref("lost") },
+    {
+      key: "rejected",
+      label: "Rejected tenders",
+      fx: "lost" as CardFx,
+      value: rejectedRows.length,
+      note: rejectedRows.length
+        ? `${relevanceRejected} relevance rejected · ${deadlineMissed} deadline missed · ${notParticipated} not participated`
+        : "Relevance rejected, deadline missed, not participated",
+      icon: "cross",
+      tone: "red",
+      href: cardHref("rejected"),
+    },
     { key: "eval", label: "In evaluation", fx: "hourglass" as CardFx, value: inEvaluation, note: "Under evaluation", icon: "hourglass", tone: "orange", href: cardHref("eval") },
     { key: "due", label: "Upcoming deadlines", fx: "pending" as CardFx, value: dueWeek.length, note: "In next 7 days", icon: "calendar", tone: "sky", href: cardHref("due") },
     { key: "value", label: "Total tender value", fx: "coins" as CardFx, value: sum(tenders, (t) => t.estimatedValue), money: true, note: "Estimated value", icon: "rupee", tone: "rose", href: stageHref() },
@@ -396,6 +413,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
     if (key === "bids") return tenders.filter((tender) => tender.bidStatus.startsWith("BID_SUBMITTED"));
     if (key === "won") return tenders.filter((tender) => tender.overallStatus === "WON");
     if (key === "lost") return tenders.filter((tender) => tender.overallStatus === "LOST");
+    if (key === "rejected") return rejectedRows;
     if (key === "eval") return tenders.filter((tender) => SUBMITTED.includes(tender.overallStatus));
     if (key === "due") return dueWeek;
     if (key === "rate") return tenders.filter((tender) => tender.overallStatus === "WON" || tender.overallStatus === "LOST");
@@ -740,7 +758,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
               <h2>{focusLabel || (selected ? `${selected.label} tenders` : "Recent tenders")}</h2>
               <p>
                 {focusLabel || selected
-                  ? `${rows.length} shown · ${filter.card === "due" ? "soonest deadline first" : "newest first"}`
+                  ? `${rows.length} shown · ${filter.card === "due" ? "soonest deadline first" : filter.card === "rejected" ? "relevance rejected, deadline missed and not participated" : "newest first"}`
                   : "Latest tender activity"}
               </p>
             </div>
@@ -758,7 +776,8 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
           {shownRows.length === 0 ? <p className="dk-empty tc-empty">No tenders match these filters.</p> : null}
           <ul className="tc-grid">
             {shownRows.map((tender, index) => {
-              const [label, tone] = SHORT[tender.overallStatus] ?? [OVERALL[tender.overallStatus]?.label ?? tender.overallStatus, "gray"];
+              const [baseLabel, tone] = SHORT[tender.overallStatus] ?? [OVERALL[tender.overallStatus]?.label ?? tender.overallStatus, "gray"];
+              const label = tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && /not participated/i.test(tender.closureReason) ? "Not participated" : baseLabel;
               const late = tender.tasks.some((task) => task.dueAt && task.dueAt.getTime() < now);
               const open = openRow === tender.id;
               const toggleRow = () => setOpenRow(open ? null : tender.id);
