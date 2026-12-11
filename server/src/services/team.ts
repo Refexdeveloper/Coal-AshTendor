@@ -94,13 +94,12 @@ export const SALES_ASSIGN_EXTRA_EMAILS = [VISHESH, HARSHVARDHAN];
 /** Active people for the Relevance “Assign Sales person” dropdown: Sales Team + Vishesh + Harshvardhan. */
 export async function listSalesAssignPeople() {
   const extras = SALES_ASSIGN_EXTRA_EMAILS.map((email) => email.toLowerCase());
-  const users = await db.user.findMany({
-    where: {
-      active: true,
-      OR: [{ role: "SALES" }, { email: { in: [...SALES_ASSIGN_EXTRA_EMAILS] } }],
-    },
-    orderBy: { name: "asc" },
-  });
+  // The query layer has no OR. Two lookups, then merge: every active Sales login, plus Vishesh and Harshvardhan.
+  const [sales, named] = await Promise.all([
+    db.user.findMany({ where: { active: true, role: "SALES" }, orderBy: { name: "asc" } }),
+    db.user.findMany({ where: { active: true, email: { in: [...SALES_ASSIGN_EXTRA_EMAILS] } } }),
+  ]);
+  const users = [...sales, ...named];
   // Case-insensitive email match (MySQL collation may already be ci; keep a JS filter too).
   const byId = new Map<string, { id: string; name: string; email: string; role: string }>();
   for (const user of users) {
