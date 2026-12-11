@@ -177,7 +177,7 @@ const CARD_LABEL: Record<string, string> = {
   due: "Upcoming deadlines",
   today: "New tenders today",
   rate: "Won and lost tenders",
-  active: "Active pipeline",
+  active: "Active tenders",
   costing: "Approved final costing",
   emd: "EMD exposure",
   overdue: "Overdue tasks",
@@ -386,7 +386,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   const newToday = lineUniverse.filter(receivedToday);
 
   const cards = [
-    { key: "total", label: "Total tenders", fx: "docs" as CardFx, value: tenders.length, note: `${active.length} active tenders`, icon: "doc", tone: "blue", href: stageHref() },
+    { key: "active", label: "Active tenders", fx: "ready" as CardFx, value: active.length, note: "Still open", icon: "check", tone: "green", href: cardHref("active") },
     { key: "today", label: "New tenders today", fx: "docs" as CardFx, value: newToday.length, note: `Received ${formatDay(new Date(), tz)}`, icon: "calendar", tone: "sky", href: cardHref("today") },
     { key: "bids", label: "Bids submitted", fx: "send" as CardFx, value: bidsSubmitted, note: "Bids submitted", icon: "clock", tone: "violet", href: cardHref("bids") },
     { key: "won", label: "Awarded tenders", fx: "award" as CardFx, value: won, note: "Successfully awarded", icon: "trophy", tone: "green", href: cardHref("won") },
@@ -407,6 +407,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
     { key: "due", label: "Upcoming deadlines", fx: "pending" as CardFx, value: dueWeek.length, note: "In next 7 days", icon: "calendar", tone: "sky", href: cardHref("due") },
     { key: "value", label: "Total tender value", fx: "coins" as CardFx, value: sum(tenders, (t) => t.estimatedValue), money: true, note: "Estimated value", icon: "rupee", tone: "rose", href: stageHref() },
     { key: "rate", label: "Win rate", fx: "target" as CardFx, value: winRate, suffix: "%", note: `${won} won · ${lost} lost`, icon: "target", tone: "teal", href: cardHref("rate") },
+    { key: "total", label: "Total tenders", fx: "docs" as CardFx, value: tenders.length, note: "All statuses", icon: "doc", tone: "blue", href: stageHref() },
   ];
 
   const cardRows = (key: string): Row[] | null => {
@@ -430,11 +431,16 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   const focusLabel = CARD_LABEL[filter.card] ?? "";
   const rows = (focused ?? (selected ? tenders.filter((tender) => inGroup(selected, tender)) : tenders))
     .slice()
-    .sort((a, b) =>
-      filter.card === "due" && a.bidSubmissionEnd && b.bidSubmissionEnd
-        ? a.bidSubmissionEnd.getTime() - b.bidSubmissionEnd.getTime()
-        : b.createdAt.getTime() - a.createdAt.getTime(),
-    );
+    .sort((a, b) => {
+      if (filter.card === "due" && a.bidSubmissionEnd && b.bidSubmissionEnd) return a.bidSubmissionEnd.getTime() - b.bidSubmissionEnd.getTime();
+      // The full list leads with tenders still open, then the closed ones that make up the total.
+      if (!focused && !selected) {
+        const rankA = CLOSED.includes(a.overallStatus) ? 1 : 0;
+        const rankB = CLOSED.includes(b.overallStatus) ? 1 : 0;
+        if (rankA !== rankB) return rankA - rankB;
+      }
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    });
   const filterKey = search.toString();
   if (pageFor !== filterKey) {
     setPageFor(filterKey);
@@ -758,8 +764,8 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
               <h2>{focusLabel || (selected ? `${selected.label} tenders` : "Recent tenders")}</h2>
               <p>
                 {focusLabel || selected
-                  ? `${rows.length} shown · ${filter.card === "due" ? "soonest deadline first" : filter.card === "rejected" ? "relevance rejected, deadline missed and not participated" : "newest first"}`
-                  : "Latest tender activity"}
+                  ? `${rows.length} shown · ${filter.card === "due" ? "soonest deadline first" : filter.card === "rejected" ? "relevance rejected, deadline missed and not participated" : filter.card === "active" ? "still open" : "newest first"}`
+                  : "Active tenders first, then closed"}
               </p>
             </div>
             {focusLabel || selected ? (
