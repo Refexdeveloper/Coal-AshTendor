@@ -659,7 +659,7 @@ async function restartUnfydOnDocument(
       await db.tenderDocument.update({ where: { id: document.id }, data: { ocrJson } }).catch((error) => {
         if (!missingColumn(error, "ocrJson")) throw error;
       });
-      if (remote.raw) await mailOcrResult(tenderId, fileName, remote.raw);
+      if (remote.raw) await mailOcrResult(tenderId, fileName, remote.raw, remote.post);
       const hits = Object.fromEntries(Object.entries(remote.hits).filter(([, hit]) => hit.value));
       if (pageTexts.length || Object.keys(hits).length) await applyExtraction(tenderId, pageTexts, actor, hits);
       await db.tender.update({
@@ -780,7 +780,7 @@ async function finishExtraction(
   const ocrNotes: string[] = [];
   for (const item of stored) {
     if (!item.failed) anyText = true;
-    let remote: { hits: Record<string, FieldHit>; note: string; raw: string };
+    let remote: { hits: Record<string, FieldHit>; note: string; raw: string; post?: { url: string; body: string; status?: number } };
     try {
       remote = await extractUploadedFile(item.storedPath, item.fileName, item.id);
     } catch (error) {
@@ -792,7 +792,7 @@ async function finishExtraction(
     await db.tenderDocument.update({ where: { id: item.id }, data: { ocrJson } }).catch((error) => {
       if (!missingColumn(error, "ocrJson")) throw error;
     });
-    if (remote.raw) await mailOcrResult(tenderId, item.fileName, remote.raw);
+    if (remote.raw) await mailOcrResult(tenderId, item.fileName, remote.raw, remote.post);
     for (const [key, hit] of Object.entries(remote.hits)) {
       if (!hit.value) continue;
       const next = { ...hit, documentId: item.id };
@@ -2405,7 +2405,7 @@ export async function addDocuments(
         await db.tenderDocument.update({ where: { id: documentId }, data: { ocrJson } }).catch((error) => {
           if (!missingColumn(error, "ocrJson")) throw error;
         });
-        if (remote.raw) await mailOcrResult(tenderId, fileName, remote.raw);
+        if (remote.raw) await mailOcrResult(tenderId, fileName, remote.raw, remote.post);
         const hits = Object.fromEntries(Object.entries(remote.hits).filter(([, hit]) => hit.value));
         if (pageTexts.length || Object.keys(hits).length) await applyExtraction(tenderId, pageTexts, actor, hits);
         if (Object.keys(hits).length && tender.ocrStatus === "FAILED") {
@@ -2453,7 +2453,7 @@ export async function reextractDocuments(actor: Actor, tenderId: string) {
       .then(async (remote) => {
         const ocrJson = remote.raw || remote.note || "OCR returned no response.";
         await db.tenderDocument.update({ where: { id: document.id }, data: { ocrJson } });
-        if (remote.raw) await mailOcrResult(tenderId, document.fileName, remote.raw);
+        if (remote.raw) await mailOcrResult(tenderId, document.fileName, remote.raw, remote.post);
         const hits = Object.fromEntries(Object.entries(remote.hits).filter(([, hit]) => hit.value));
         if (pageTexts.length || Object.keys(hits).length) await applyExtraction(tenderId, pageTexts, actor, hits);
         if (Object.keys(hits).length) await db.tender.update({ where: { id: tenderId }, data: { ocrStatus: "COMPLETED" } });

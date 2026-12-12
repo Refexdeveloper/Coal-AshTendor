@@ -197,33 +197,37 @@ export function overlayHits(base: Record<string, FieldHit>, extra?: Record<strin
   return output;
 }
 
+export type OcrExchange = { url: string; body: string; status?: number };
+
 export async function extractUploadedFile(storedPath: string, fileName: string, documentId = "ocr") {
   const documentUrl = ocrFileUrl(storedPath, fileName);
-  // Unfyd downloads the file from this link. When the link does not answer (a stopped tunnel on a local machine),
-  // Unfyd only says "Empty file" or "No document content", so say what is actually wrong instead.
-  const unreachable = await linkProblem(documentUrl);
-  if (unreachable) return { hits: {} as Record<string, FieldHit>, note: unreachable, raw: unreachable };
-  const body = {
+  const request = {
     BotId: BOT_ID,
     InteractionId: randomUUID(),
     DocumentType: DOCUMENT_TYPE,
     Documents: [documentUrl],
   };
-  console.log("OCR POST", OCR_URL, JSON.stringify(body));
-  const posted = await postUntilResult(body);
+  const post: OcrExchange = { url: OCR_URL, body: JSON.stringify(request, null, 2) };
+  // Unfyd downloads the file from this link. When the link does not answer (a stopped tunnel on a local machine),
+  // Unfyd only says "Empty file" or "No document content", so say what is actually wrong instead.
+  const unreachable = await linkProblem(documentUrl);
+  if (unreachable) return { hits: {} as Record<string, FieldHit>, note: unreachable, raw: unreachable, post };
+  console.log("OCR POST", OCR_URL, JSON.stringify(request));
+  const posted = await postUntilResult(request);
+  post.status = posted.status;
   const { text, raw } = posted;
   if (!posted.ok) {
-    return { hits: {} as Record<string, FieldHit>, note: posted.note, raw };
+    return { hits: {} as Record<string, FieldHit>, note: posted.note, raw, post };
   }
   let payload: unknown;
   try {
     payload = JSON.parse(text);
   } catch {
-    return { hits: {} as Record<string, FieldHit>, note: "OCR returned a response that was not JSON.", raw };
+    return { hits: {} as Record<string, FieldHit>, note: "OCR returned a response that was not JSON.", raw, post };
   }
   const hits = fieldsFromOcrResponse(payload, documentId);
   const note = Object.keys(hits).length ? "" : ocrErrorNote(payload) || "OCR returned no fields.";
-  return { hits, note, raw };
+  return { hits, note, raw, post };
 }
 
 /** Why Unfyd could not download `url`, or "" when the link serves the file. */
@@ -285,14 +289,14 @@ async function postUntilResult(body: object) {
       lastRaw = raw;
       lastWasTimeout = false;
       // A gateway timeout sometimes still carries the extract. A real result ends the wait.
-      if (looksLikeOcr(text)) return { ok: true, text, raw, note: "" };
+      if (looksLikeOcr(text)) return { ok: true, text, raw, note: "", status: response.status };
       if (RETRY_STATUS.has(response.status)) {
         console.log(`OCR gateway ${response.status} on attempt ${attempt}; waiting and posting again for the result.`);
         await sleep(Math.min(30_000, 5_000 * attempt));
         continue;
       }
-      if (!response.ok) return { ok: false, text, raw, note: `OCR request failed (${response.status}).` };
-      return { ok: true, text, raw, note: "" };
+      if (!response.ok) return { ok: false, text, raw, note: `OCR request failed (${response.status}).`, status: response.status };
+      return { ok: true, text, raw, note: "", status: response.status };
     } catch (error) {
       const message = error instanceof Error ? error.message : "OCR request failed.";
       lastWasTimeout = isAbortTimeout(error);
@@ -304,7 +308,7 @@ async function postUntilResult(body: object) {
     }
   }
   const note = lastWasTimeout || !lastRaw ? TIMEOUT_NOTE : lastRaw;
-  return { ok: false, text: "", raw: note, note };
+  return { ok: false, text: "", raw: note, note, status: undefined as number | undefined };
 }
 
 function looksLikeOcr(text: string) {

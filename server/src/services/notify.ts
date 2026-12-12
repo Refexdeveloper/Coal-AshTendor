@@ -711,11 +711,11 @@ export function ocrResultEmail() {
 }
 
 /**
- * Emails the Unfyd ExtractData result for one uploaded file to the OCR result inbox only
- * (sathishkumar.r@refex.co.in by default). Extracted fields + the Unfyd result JSON are
- * The mail body is Unfyd's response JSON, unchanged, and the same JSON is attached. Nobody else is on To / CC.
+ * Emails one Unfyd ExtractData call to the OCR result inbox only
+ * (sathishkumar.r@refex.co.in by default). The mail shows the POST URL, the request body,
+ * and Unfyd's response. The response JSON is also attached. Nobody else is on To / CC.
  */
-export async function mailOcrResult(tenderId: string, fileName: string, raw: string) {
+export async function mailOcrResult(tenderId: string, fileName: string, raw: string, post?: { url: string; body: string; status?: number }) {
   const email = ocrResultEmail();
   if (!email || !raw.trim()) return;
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
@@ -735,7 +735,17 @@ export async function mailOcrResult(tenderId: string, fileName: string, raw: str
   const { appLink } = await import("./refexone");
   const link = appLink(`/tenders/${tender.id}?tab=details`);
   const subject = `${tender.recordId} Unfyd OCR result · ${fileName}`;
-  const body = [`Unfyd response for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`, jsonBlock].join("\n\n");
+  const requestBlock = post
+    ? [`POST URL`, post.url, ``, `POST body`, post.body].join("\n")
+    : "";
+  const statusLine = post?.status ? `HTTP ${post.status}` : "";
+  const body = [
+    `Unfyd call for ${fileName} on ${tender.projectName || "Untitled tender"} (${tender.recordId}).`,
+    requestBlock,
+    [`Response`, statusLine, jsonBlock].filter(Boolean).join("\n"),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const text = `${body}\n\n${link}`;
   const safeName = fileName.replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_").slice(0, 80) || "document";
   const jsonName = `${tender.recordId}-${safeName}-unfyd-ocr.json`;
