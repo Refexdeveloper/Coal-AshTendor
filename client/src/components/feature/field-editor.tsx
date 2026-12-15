@@ -56,6 +56,7 @@ export function FieldEditor({
   locked,
   validationTaskId = null,
   justUploaded = false,
+  onSaved,
 }: {
   tenderId: string;
   fields: EditorField[];
@@ -63,6 +64,7 @@ export function FieldEditor({
   /** Set when the viewer holds the open validation task: the form then offers "Save & send for review". */
   validationTaskId?: string | null;
   justUploaded?: boolean;
+  onSaved?: () => void;
 }) {
   const navigate = useNavigate();
   const [state, action] = useActionState(async (previous: ActionState, formData: FormData) => {
@@ -73,12 +75,14 @@ export function FieldEditor({
       navigate(`/tenders/${tenderId}?tab=overview`);
     } else if (result?.ok) {
       fxToast(result.ok);
+      onSaved?.();
     } else if (result?.error) {
       fxToast(result.error, "error");
     }
     return result;
   }, null as ActionState);
   const [confirmed, setConfirmed] = useState(false);
+  const [picked, setPicked] = useState<Record<string, string>>({});
   const count = (statuses: string[]) => fields.filter((field) => statuses.includes(field.status)).length;
   const attention = count(ATTENTION);
   const read = count(["EXTRACTED", "LOW_CONFIDENCE", "VALIDATED"]);
@@ -134,7 +138,11 @@ export function FieldEditor({
           <div className="fields">
             {group
               .map((field) => {
-                const choice = choiceOptions(field, field.value);
+                const current = picked[field.key] ?? field.value;
+                const choice = choiceOptions(field, current);
+                const showExtracted =
+                  Boolean(field.extracted && field.extracted !== current) &&
+                  !(field.key === "emd_form" && current.trim() && !/^bank guarantee\b/i.test(current) && /bank guarantee/i.test(field.extracted));
                 return (
                   <label key={field.key} className={`field ${field.status === "CONFLICT" ? "conflict" : ""}`}>
                     <span className="field-label">
@@ -149,9 +157,15 @@ export function FieldEditor({
                       </span>
                     </span>
                     {field.conflict ? <small className="conflict-note">Conflicting values: {field.conflict}</small> : null}
-                    {field.extracted && field.extracted !== field.value ? <small>Extracted: {field.extracted}</small> : null}
+                    {showExtracted ? <small>Extracted: {field.extracted}</small> : null}
                     {choice ? (
-                      <select key={`${field.key}:${field.value}`} name={`field_${field.key}`} defaultValue={choice.selected} disabled={locked}>
+                      <select
+                        key={`${field.key}:${field.value}`}
+                        name={`field_${field.key}`}
+                        defaultValue={choice.selected}
+                        disabled={locked}
+                        onChange={(event) => setPicked((prev) => ({ ...prev, [field.key]: event.target.value }))}
+                      >
                         <option value="">Select</option>
                         {choice.options.map((option) => (
                           <option key={option} value={option}>

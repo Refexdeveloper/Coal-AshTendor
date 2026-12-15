@@ -3,7 +3,7 @@ import multer from "multer";
 import { ssoStatus } from "../services/refexone";
 import { directoryConfigured, lastSync, syncSchedule } from "../services/refexone-directory";
 import type { Calendar } from "../utils/calendar";
-import { canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr } from "../services/domain";
+import { alignEmdInstrument, canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr } from "../services/domain";
 import { CLOSED_OVERALL, WORKABLE } from "../utils/labels";
 import { loadReports } from "../services/metrics";
 import { db } from "../db";
@@ -661,6 +661,7 @@ views.get("/tenders/:id", async (req, res) => {
   await releaseStuckOcr(req.params.id, actor).catch(() => undefined);
   const { repairRelevanceAssignees } = await import("../services/domain");
   await repairRelevanceAssignees(req.params.id).catch(() => undefined);
+  await alignEmdInstrument(req.params.id, actor).catch(() => undefined);
   const tender = await db.tender.findUnique({
     where: { id: req.params.id },
     include: {

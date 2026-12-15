@@ -171,6 +171,56 @@ const EMD_PLAN = {
   UNCLEAR: { stage: "EMD_CLARIFICATION", title: "Clarify EMD requirement", emdStatus: "CLARIFICATION_REQUIRED" },
 } as const;
 
+const EMD_INSTRUMENT_STAGES = ["EMD_BG", "EMD_ISB", "EMD_EXEMPTION", "EMD_OTHER"];
+
+/**
+ * The saved EMD form is the instrument. An open "Prepare bank guarantee" step is renamed when the
+ * form says ISB / Surety Bond (or another instrument), so the page does not keep the bank-guarantee wording.
+ */
+export async function alignEmdInstrument(tenderId: string, actor?: Actor) {
+  const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { fields: true, emd: true } });
+  if (!tender || tender.relevanceStatus !== "APPROVED") return;
+  const kind = classifyEmd(tender.fields);
+  if (kind === "UNCLEAR") return;
+  const plan = EMD_PLAN[kind];
+  const open = await db.workflowTask.findMany({
+    where: { tenderId, stage: { in: EMD_INSTRUMENT_STAGES }, status: { in: [...OPEN_TASK] } },
+    orderBy: { createdAt: "desc" },
+  });
+  const task = open[0];
+  const already =
+    tender.emdType === kind &&
+    (!task || (task.stage === plan.stage && task.title === plan.title && tender.emdStatus === plan.emdStatus));
+  if (already) return;
+  const owners = task ? await ownersFor(plan.stage, tender, plan.stage === "EMD_ISB" ? "EMD_ISB" : "ACCOUNTS") : [];
+  if (task) {
+    await db.workflowTask.update({
+      where: { id: task.id },
+      data: {
+        stage: plan.stage,
+        title: plan.title,
+        ...(owners.length ? { assigneeIds: JSON.stringify([...new Set(owners)]) } : {}),
+      },
+    });
+  }
+  await db.tender.update({
+    where: { id: tenderId },
+    data: { emdType: kind, ...(task ? { emdStatus: plan.emdStatus } : {}) },
+  });
+  if (tender.emd) {
+    await db.emdRecord.update({ where: { tenderId }, data: { instrumentType: kind } });
+  }
+  if (actor && task) {
+    await audit(db, {
+      tenderId,
+      actor,
+      action: "Matched EMD step to the form",
+      entity: "WorkflowTask",
+      detail: `${task.title} → ${plan.title}`,
+    });
+  }
+}
+
 async function createTask(
   tx: Tx,
   options: {
@@ -965,6 +1015,7 @@ export async function updateFields(actor: Actor, tenderId: string, values: Recor
     });
   }
   await refreshMaster(tenderId, actor);
+  await alignEmdInstrument(tenderId, actor);
   const warnings: string[] = [];
   let reopened = false;
   if (missed) {

@@ -772,6 +772,7 @@ export default function TenderPage() {
               locked={!fieldEditor}
               validationTaskId={openTasks.find((task) => task.mine && task.stage === "DATA_VALIDATION")?.id ?? null}
               justUploaded={query.new === "1"}
+              onSaved={() => void reload()}
             />
           </div>
           <OcrResults documents={tender.documents} tenderId={tender.id} canRun={canAddDocs} reload={() => void reload()} />
