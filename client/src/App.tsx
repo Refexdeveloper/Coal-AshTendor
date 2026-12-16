@@ -50,7 +50,7 @@ export default function App() {
         <Route path="bonds/:id" element={<RoleGate allow={canSeeBondBoards}><BondDetailPage /></RoleGate>} />
         <Route path="guarantees" element={<RoleGate allow={canSeeBondBoards}><GuaranteesPage /></RoleGate>} />
         <Route path="guarantees/:id" element={<RoleGate allow={canSeeBondBoards}><GuaranteeDetailPage /></RoleGate>} />
-        <Route path="reports" element={<RoleGate allow={canSeeSalesExtras}><ReportsPage /></RoleGate>} />
+        <Route path="reports" element={<RoleGate allow={(role) => role === "ADMIN"}><ReportsPage /></RoleGate>} />
         <Route path="reports/users" element={<RoleGate allow={canSeeSalesExtras}><UserReportPage /></RoleGate>} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="email-logs" element={<EmailLogsPage />} />

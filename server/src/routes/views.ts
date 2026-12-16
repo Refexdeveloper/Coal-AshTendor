@@ -127,8 +127,8 @@ views.get("/reports/users", async (req, res) => {
 });
 
 views.get("/reports", async (req, res) => {
-  if (req.actor!.role === "SALES") {
-    res.status(403).json({ error: "Reports are not available on a Sales Team login." });
+  if (req.actor!.role !== "ADMIN") {
+    res.status(403).json({ error: "Reports are limited to the system administrator." });
     return;
   }
   const { format: _format, ...report } = await loadReports();

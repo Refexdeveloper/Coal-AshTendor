@@ -1,11 +1,11 @@
 /** The side menu most logins see, including Portals. */
-const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/reports", "/notifications", "/portals", "/ai-dashboard", "/found-tenders"];
-/** Menus Sales Team must not see: EMD/ISB/BG, reports, user report, portals. */
-const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/reports", "/portals", "/ai-dashboard", "/found-tenders"];
+const CEO_MENU = ["/", "/worklist", "/register", "/bonds", "/guarantees", "/reports/users", "/notifications", "/portals", "/ai-dashboard", "/found-tenders"];
+/** Menus Sales Team must not see: EMD/ISB/BG, user report, portals. */
+const SALES_HIDDEN = ["/bonds", "/guarantees", "/reports/users", "/portals", "/ai-dashboard", "/found-tenders"];
 /** Sales Team: pipeline, worklist, register, notifications only. */
 const SALES_MENU = CEO_MENU.filter((href) => !SALES_HIDDEN.includes(href));
-/** Extra menus only the administrator login sees. */
-const ADMIN_MENU = ["/email-logs", "/whatsapp-logs", "/admin", "/admin/costing", "/admin/gem-results"];
+/** Extra menus only the administrator login sees. Reports is one of them. */
+const ADMIN_MENU = ["/reports", "/email-logs", "/whatsapp-logs", "/admin", "/admin/costing", "/admin/gem-results"];
 
 export const NAV: { href: string; label: string; icon: string }[] = [
   { href: "/", label: "Pipeline", icon: "grid" },
@@ -36,7 +36,7 @@ export function canSeeBondBoards(role: string) {
   return role !== "SALES";
 }
 
-/** Sales Team must not open Reports, User report, Portals, or Found tenders. */
+/** Sales Team must not open User report, Portals, or Found tenders. */
 export function canSeeSalesExtras(role: string) {
   return role !== "SALES";
 }

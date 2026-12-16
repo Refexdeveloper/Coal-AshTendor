@@ -217,9 +217,11 @@ export default function DashboardPage() {
           <Link className="btn ghost" to="/register">
             Open the register
           </Link>
-          <Link className="btn ghost" to="/reports">
-            Reports
-          </Link>
+          {user.role === "ADMIN" ? (
+            <Link className="btn ghost" to="/reports">
+              Reports
+            </Link>
+          ) : null}
         </div>
 
         <div className="stack">
