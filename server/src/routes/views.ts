@@ -121,7 +121,9 @@ views.get("/reports/users", async (req, res) => {
     return;
   }
   const { userReport } = await import("../services/user-activity");
-  res.json(await userReport(typeof req.query.day === "string" ? req.query.day : undefined));
+  const month = typeof req.query.month === "string" ? req.query.month : undefined;
+  const day = typeof req.query.day === "string" ? req.query.day : undefined;
+  res.json(await userReport(month ? undefined : day, month));
 });
 
 views.get("/reports", async (req, res) => {

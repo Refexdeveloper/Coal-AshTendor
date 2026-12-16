@@ -3295,6 +3295,13 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .ur-state { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
 .ur-state.on { background: #dcfce7; color: #15803d; } .ur-state.off { background: #f1f5f9; color: #64748b; }
 .ur-seen { margin: 0; font-size: 0.8rem; color: #475569; }
+.ur-view { align-self: flex-end; }
+.ur-months { display: flex; flex-wrap: wrap; gap: 6px; max-width: 520px; }
+.ur-months button { border: 1px solid #dbe3ee; background: #fff; border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; color: #334155; cursor: pointer; }
+.ur-months button.is-on { background: #0f172a; color: #fff; border-color: #0f172a; }
+.ur-weeks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ur-weeks li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 0.78rem; color: #475569; }
+.ur-weeks b { color: #0f172a; font-variant-numeric: tabular-nums; }
 .ur-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
 .ur-week i { font-style: normal; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.66rem; font-weight: 700; background: #f1f5f9; color: #94a3b8; }
 .ur-week i.on { background: #16a34a; color: #fff; }

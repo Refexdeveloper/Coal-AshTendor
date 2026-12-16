@@ -76,14 +76,38 @@ const parseIds = (value: string) => {
   }
 };
 
-/** The person-wise report for one day: used the app or not, and their tasks. */
-export async function userReport(dayParam?: string) {
+/** Weeks of seven days inside a month, the last one shorter. Dates are YYYY-MM-DD. */
+function monthWeeks(month: string) {
+  const [year, mon] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const weeks: { start: string; end: string; days: string[] }[] = [];
+  for (let day = 1; day <= last; day += 7) {
+    const endDay = Math.min(day + 6, last);
+    const days: string[] = [];
+    for (let date = day; date <= endDay; date += 1) days.push(`${month}-${String(date).padStart(2, "0")}`);
+    weeks.push({ start: days[0], end: days[days.length - 1], days });
+  }
+  return weeks;
+}
+
+function monthBounds(month: string, tz: string) {
+  const [year, mon] = month.split("-").map(Number);
+  const start = zonedTimeToUtc(year, mon, 1, 0, 0, tz);
+  const end = mon === 12 ? zonedTimeToUtc(year + 1, 1, 1, 0, 0, tz) : zonedTimeToUtc(year, mon + 1, 1, 0, 0, tz);
+  return { start, end };
+}
+
+/** The person-wise report for one day, or for a month when `monthParam` is YYYY-MM. */
+export async function userReport(dayParam?: string, monthParam?: string) {
   const tz = await timeZone();
   const today = dayKeyOf(new Date(), tz);
+  const requestedMonth = /^\d{4}-\d{2}$/.test(monthParam ?? "") ? monthParam! : "";
+  const month = requestedMonth && requestedMonth <= today.slice(0, 7) ? requestedMonth : "";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(dayParam ?? "") ? dayParam! : today;
-  const { start, end } = dayBounds(day, tz);
-  // The seven days ending on the chosen day, for the activity strip.
-  const week = Array.from({ length: 7 }, (_, index) => dayKeyOf(new Date(start.getTime() - (6 - index) * 864e5 + 12 * 3600e3), tz));
+  const { start, end } = month ? monthBounds(month, tz) : dayBounds(day, tz);
+  const monthWeeksList = month ? monthWeeks(month) : [];
+  // The seven days ending on the chosen day, for the activity strip. Month view uses weeks instead.
+  const week = month ? [] : Array.from({ length: 7 }, (_, index) => dayKeyOf(new Date(start.getTime() - (6 - index) * 864e5 + 12 * 3600e3), tz));
 
   const [users, activity, tasks]: Row[][] = await Promise.all([
     db.user.findMany({ where: { active: true }, orderBy: { name: "asc" } }),
@@ -100,7 +124,8 @@ export async function userReport(dayParam?: string) {
   const refexUsers = users.filter((user) => String(user.email || "").toLowerCase().endsWith("@refex.co.in"));
   const people = refexUsers.map((user) => {
     const mine = activity.filter((row) => row.userId === user.id);
-    const onDay = mine.find((row) => row.day === day);
+    const inSpan = month ? mine.filter((row) => String(row.day).startsWith(month)) : [];
+    const onDay = month ? undefined : mine.find((row) => row.day === day);
     const last = mine.reduce<Date | null>((latest, row) => {
       const seen = new Date(row.lastSeenAt);
       return !latest || seen > latest ? seen : latest;
@@ -117,14 +142,20 @@ export async function userReport(dayParam?: string) {
       email: user.email,
       role: user.role,
       designation: String(user.designation || ""),
-      loggedIn: Boolean(onDay),
+      loggedIn: month ? inSpan.length > 0 : Boolean(onDay),
       firstSeenAt: onDay?.firstSeenAt ?? null,
       lastSeenAt: onDay?.lastSeenAt ?? null,
-      requests: onDay?.requests ?? 0,
-      signIns: onDay?.signIns ?? 0,
+      requests: month ? inSpan.reduce((sum, row) => sum + Number(row.requests || 0), 0) : onDay?.requests ?? 0,
+      signIns: month ? inSpan.reduce((sum, row) => sum + Number(row.signIns || 0), 0) : onDay?.signIns ?? 0,
       method: onDay?.lastMethod ?? "",
       lastSeenEver: last,
       week: week.map((key) => ({ day: key, active: mine.some((row) => row.day === key) })),
+      weeks: monthWeeksList.map((item) => ({
+        start: item.start,
+        end: item.end,
+        signIns: item.days.reduce((sum, key) => sum + Number(mine.find((row) => row.day === key)?.signIns || 0), 0),
+        activeDays: item.days.filter((key) => mine.some((row) => row.day === key)).length,
+      })),
       counts: {
         assignedTotal: assigned.length,
         open: open.length,
@@ -155,6 +186,7 @@ export async function userReport(dayParam?: string) {
   return {
     day,
     today,
+    month: month || null,
     timeZone: tz,
     week,
     trackingSince: activity.reduce<string | null>((first, row) => (!first || row.day < first ? row.day : first), null),
@@ -166,6 +198,7 @@ export async function userReport(dayParam?: string) {
       overdue: people.reduce((sum, person) => sum + person.counts.overdue, 0),
       doneOnDay: people.reduce((sum, person) => sum + person.counts.doneOnDay, 0),
       dueOnDay: people.reduce((sum, person) => sum + person.counts.dueOnDay, 0),
+      signIns: people.reduce((sum, person) => sum + person.signIns, 0),
     },
     people,
   };

@@ -20,16 +20,18 @@ type Person = {
   method: string;
   lastSeenEver: string | Date | null;
   week: { day: string; active: boolean }[];
+  weeks: { start: string; end: string; signIns: number; activeDays: number }[];
   counts: { assignedTotal: number; open: number; overdue: number; dueOnDay: number; assignedOnDay: number; doneOnDay: number; completedTotal: number };
   tasks: Task[];
 };
 type Report = {
   day: string;
   today: string;
+  month: string | null;
   timeZone: string;
   week: string[];
   trackingSince: string | null;
-  totals: { users: number; loggedIn: number; notLoggedIn: number; openTasks: number; overdue: number; doneOnDay: number; dueOnDay: number };
+  totals: { users: number; loggedIn: number; notLoggedIn: number; openTasks: number; overdue: number; doneOnDay: number; dueOnDay: number; signIns: number };
   people: Person[];
 };
 
@@ -41,12 +43,41 @@ const FILTERS = [
   ["LATE", "Has overdue tasks"],
 ] as const;
 
+const thisMonth = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const monthChoices = (today: string) => {
+  const [year, month] = today.split("-").map(Number);
+  return Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - 1 - index, 1));
+    const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+    const label = date.toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+    return { key, label };
+  });
+};
+
+const spanLabel = (start: string, end: string) => {
+  const part = (key: string) => {
+    const day = Number(key.slice(8, 10));
+    const name = new Date(`${key}T12:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+    return { day, name };
+  };
+  const from = part(start);
+  const to = part(end);
+  return from.name === to.name ? `${from.day}–${to.day} ${to.name}` : `${from.day} ${from.name}–${to.day} ${to.name}`;
+};
+
 export default function UserReportPage() {
+  const [view, setView] = useState<"day" | "month">("day");
   const [day, setDay] = useState("");
+  const [month, setMonth] = useState(thisMonth);
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("ALL");
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState("");
-  const { data, error, reload } = useApi<Report>(`/reports/users${day ? `?day=${day}` : ""}`);
+  const reportPath = view === "month" ? `/reports/users?month=${encodeURIComponent(month)}` : `/reports/users${day ? `?day=${encodeURIComponent(day)}` : ""}`;
+  const { data, error, reload } = useApi<Report>(reportPath);
   if (!data) return error ? <LoadFailed error={error} retry={reload} /> : <Loading />;
 
   const tz = data.timeZone;
@@ -68,7 +99,7 @@ export default function UserReportPage() {
     ).length;
 
   const download = () => {
-    const header = ["#", "Name", "Role", "Designation", "Email", `Used the app on ${data.day}`, "First seen", "Last seen", "Sign-ins", "Requests", "Last seen ever", "Open tasks", "Overdue", "Due that day", "Assigned that day", "Done that day", "Completed (all time)", "Assigned (all time)", ...data.week.map((key) => dayLabel(key))];
+    const header = ["#", "Name", "Role", "Designation", "Email", data.month ? `Used the app in ${data.month}` : `Used the app on ${data.day}`, "First seen", "Last seen", "Sign-ins", "Requests", "Last seen ever", "Open tasks", "Overdue", data.month ? "Due that month" : "Due that day", data.month ? "Assigned that month" : "Assigned that day", data.month ? "Done that month" : "Done that day", "Completed (all time)", "Assigned (all time)", ...(data.month ? (data.people[0]?.weeks ?? []).map((item) => spanLabel(item.start, item.end)) : data.week.map((key) => dayLabel(key)))];
     const userRows = data.people.map((person, index) => [
       index + 1,
       person.name,
@@ -88,7 +119,7 @@ export default function UserReportPage() {
       person.counts.doneOnDay,
       person.counts.completedTotal,
       person.counts.assignedTotal,
-      ...person.week.map((item) => (item.active ? "Used" : "—")),
+      ...(data.month ? person.weeks.map((item) => item.signIns) : person.week.map((item) => (item.active ? "Used" : "—"))),
     ]);
     const taskRows = data.people.flatMap((person) =>
       person.tasks.map((task) => [person.name, roleTitle(person), task.recordId, task.project, task.client, STAGE[task.stage] ?? task.title, TASK[task.status]?.label ?? task.status, task.dueAt ? when(task.dueAt) : "Portal deadline", task.overdue ? "Overdue" : ""]),
@@ -124,11 +155,11 @@ export default function UserReportPage() {
 
   const cards = [
     { key: "ALL", icon: "👥", tone: "blue", value: data.totals.users, label: "Active users", sub: `${count("OPEN")} have open tasks` },
-    { key: "IN", icon: "✅", tone: "green", value: data.totals.loggedIn, label: isToday ? "Used the app today" : "Used the app that day", sub: `${data.totals.users ? Math.round((data.totals.loggedIn / data.totals.users) * 100) : 0}% of users` },
-    { key: "OUT", icon: "💤", tone: "slate", value: data.totals.notLoggedIn, label: isToday ? "Not used today" : "Did not use the app", sub: "no sign-in or activity" },
-    { key: "OPEN", icon: "📋", tone: "violet", value: data.totals.openTasks, label: "Open tasks", sub: `${data.totals.dueOnDay} due ${isToday ? "today" : "that day"}` },
+    { key: "IN", icon: "✅", tone: "green", value: data.month ? data.totals.signIns : data.totals.loggedIn, label: data.month ? "Sign-ins this month" : isToday ? "Used the app today" : "Used the app that day", sub: data.month ? `${data.totals.loggedIn} people signed in` : `${data.totals.users ? Math.round((data.totals.loggedIn / data.totals.users) * 100) : 0}% of users` },
+    { key: "OUT", icon: "💤", tone: "slate", value: data.totals.notLoggedIn, label: data.month ? "Did not sign in" : isToday ? "Not used today" : "Did not use the app", sub: "no sign-in or activity" },
+    { key: "OPEN", icon: "📋", tone: "violet", value: data.totals.openTasks, label: "Open tasks", sub: `${data.totals.dueOnDay} due ${data.month ? "this month" : isToday ? "today" : "that day"}` },
     { key: "LATE", icon: "⏰", tone: "red", value: data.totals.overdue, label: "Overdue tasks", sub: `${count("LATE")} people behind` },
-    { key: "DONE", icon: "🏁", tone: "ember", value: data.totals.doneOnDay, label: isToday ? "Done today" : "Done that day", sub: "tasks completed" },
+    { key: "DONE", icon: "🏁", tone: "ember", value: data.totals.doneOnDay, label: data.month ? "Done this month" : isToday ? "Done today" : "Done that day", sub: "tasks completed" },
   ] as const;
 
   return (
@@ -137,16 +168,35 @@ export default function UserReportPage() {
         <div>
           <h1>User usage report</h1>
           <p>
-            Who used the app on the day and each person's tender tasks. A sign-in lasts a week, so "used the app" means they opened it that day. Usage is recorded from{" "}
-            {data.trackingSince ? dayLabel(data.trackingSince) : "today"}; days before that show as not used.
+            {data.month
+              ? `Sign-ins in ${monthChoices(data.today).find((item) => item.key === data.month)?.label ?? data.month}, with each week listed on the person. Usage is recorded from ${data.trackingSince ? dayLabel(data.trackingSince) : "today"}.`
+              : `Who used the app on the day and each person's tender tasks. A sign-in lasts a week, so "used the app" means they opened it that day. Usage is recorded from ${data.trackingSince ? dayLabel(data.trackingSince) : "today"}; days before that show as not used.`}
           </p>
         </div>
         <div className="ur-tools">
-          <label className="ur-day">
-            <span>Day</span>
-            <input type="date" value={day || data.day} max={data.today} onChange={(event) => setDay(event.target.value)} />
-          </label>
-          {!isToday ? (
+          <div className="tabs gem-tabs ur-view" role="tablist" aria-label="Report period">
+            <button type="button" role="tab" aria-selected={view === "day"} className={`tab ${view === "day" ? "active" : ""}`} onClick={() => setView("day")}>
+              Day
+            </button>
+            <button type="button" role="tab" aria-selected={view === "month"} className={`tab ${view === "month" ? "active" : ""}`} onClick={() => setView("month")}>
+              Month
+            </button>
+          </div>
+          {view === "day" ? (
+            <label className="ur-day">
+              <span>Day</span>
+              <input type="date" value={day || data.day} max={data.today} onChange={(event) => setDay(event.target.value)} />
+            </label>
+          ) : (
+            <div className="ur-months" role="tablist" aria-label="Month">
+              {monthChoices(data.today).map((item) => (
+                <button key={item.key} type="button" role="tab" aria-selected={data.month === item.key} className={data.month === item.key ? "is-on" : ""} onClick={() => setMonth(item.key)}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {view === "day" && !isToday ? (
             <button type="button" className="btn ghost" onClick={() => setDay("")}>
               Today
             </button>
@@ -226,25 +276,43 @@ export default function UserReportPage() {
                   {person.role !== "GROUP_CEO" && roleTitle(person) !== person.designation ? <small>{roleTitle(person)}</small> : null}
                   <small className="ur-mail">{person.email}</small>
                 </span>
-                <span className={`ur-state ${person.loggedIn ? "on" : "off"}`}>{person.loggedIn ? "● Used the app" : "○ Not used"}</span>
+                <span className={`ur-state ${person.loggedIn ? "on" : "off"}`}>{person.loggedIn ? (data.month ? "● Signed in" : "● Used the app") : data.month ? "○ No sign-in" : "○ Not used"}</span>
               </div>
-              <p className="ur-seen">
-                {person.loggedIn ? (
-                  <>
-                    {time(person.firstSeenAt)} – {time(person.lastSeenAt)}
-                    {person.signIns ? ` · ${person.signIns} sign-in${person.signIns === 1 ? "" : "s"}${person.method ? ` (${person.method === "REFEXONE" ? "Refex One" : "password"})` : ""}` : " · already signed in"}
-                  </>
-                ) : (
-                  <>Last seen: {person.lastSeenEver ? when(person.lastSeenEver) : "not since usage recording began"}</>
-                )}
-              </p>
-              <span className="ur-week" aria-label="Last 7 days">
-                {person.week.map((item) => (
-                  <i key={item.day} className={item.active ? "on" : ""} title={`${dayLabel(item.day)}: ${item.active ? "used the app" : "not used"}`}>
-                    {dayLabel(item.day).slice(0, 2)}
-                  </i>
-                ))}
-              </span>
+              {data.month ? (
+                <>
+                  <p className="ur-seen">
+                    <b>{person.signIns}</b> sign-in{person.signIns === 1 ? "" : "s"} this month
+                  </p>
+                  <ul className="ur-weeks" aria-label="Week-wise sign-ins">
+                    {person.weeks.map((item) => (
+                      <li key={item.start}>
+                        <span>{spanLabel(item.start, item.end)}</span>
+                        <b>{item.signIns}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <>
+                  <p className="ur-seen">
+                    {person.loggedIn ? (
+                      <>
+                        {time(person.firstSeenAt)} – {time(person.lastSeenAt)}
+                        {person.signIns ? ` · ${person.signIns} sign-in${person.signIns === 1 ? "" : "s"}${person.method ? ` (${person.method === "REFEXONE" ? "Refex One" : "password"})` : ""}` : " · already signed in"}
+                      </>
+                    ) : (
+                      <>Last seen: {person.lastSeenEver ? when(person.lastSeenEver) : "not since usage recording began"}</>
+                    )}
+                  </p>
+                  <span className="ur-week" aria-label="Last 7 days">
+                    {person.week.map((item) => (
+                      <i key={item.day} className={item.active ? "on" : ""} title={`${dayLabel(item.day)}: ${item.active ? "used the app" : "not used"}`}>
+                        {dayLabel(item.day).slice(0, 2)}
+                      </i>
+                    ))}
+                  </span>
+                </>
+              )}
               <span className="ur-stats">
                 <span className={person.counts.open ? "warm" : ""}>
                   <b>{person.counts.open}</b>
@@ -256,7 +324,7 @@ export default function UserReportPage() {
                 </span>
                 <span>
                   <b>{person.counts.dueOnDay}</b>
-                  <small>Due {isToday ? "today" : "that day"}</small>
+                  <small>Due {data.month ? "in month" : isToday ? "today" : "that day"}</small>
                 </span>
                 <span className={person.counts.doneOnDay ? "good" : ""}>
                   <b>{person.counts.doneOnDay}</b>
