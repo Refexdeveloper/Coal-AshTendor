@@ -11,7 +11,7 @@ import { normalizePhone } from "./whatsapp";
  */
 
 export type DirectoryPerson = { email: string; name: string; active: boolean; designation: string; phone: string };
-export type SyncResult = { total: number; created: number; renamed: number; deactivated: number; phones: number; unchanged: number; skippedAdmins: string[] };
+export type SyncResult = { total: number; created: number; renamed: number; deactivated: number; phones: number; designations: number; unchanged: number; skippedAdmins: string[] };
 
 const SYNC_ENTITY = "RefexOneSync";
 const FAILED_ENTITY = "RefexOneSyncFailed";
@@ -68,9 +68,29 @@ export function normalizePerson(raw: Record<string, unknown>): DirectoryPerson |
   const name = text(raw.name) || text(raw.full_name) || email.split("@")[0];
   const status = text(raw.status).toLowerCase();
   const active = status ? status === "active" : raw.is_active !== false && raw.active !== false;
-  const designation = text(raw.designation) || text(raw.job_title) || text(raw.position) || text(raw.title);
+  const designation = designationOf(raw);
   const phone = phoneOf(raw);
   return { email, name, active, designation, phone };
+}
+
+const DESIGNATION_KEYS = ["designation", "job_title", "jobTitle", "position", "designation_name"];
+
+/** Job title from a directory row, including one nested under employee or profile. */
+function designationOf(raw: Record<string, unknown>) {
+  const sources: Record<string, unknown>[] = [raw];
+  for (const key of ["employee", "profile", "job", "user"]) {
+    const nested = raw[key];
+    if (nested && typeof nested === "object" && !Array.isArray(nested)) sources.push(nested as Record<string, unknown>);
+  }
+  for (const source of sources) {
+    for (const key of DESIGNATION_KEYS) {
+      const value = text(source[key]);
+      if (value && !value.includes("@")) return value.slice(0, 191);
+    }
+    const title = text(source.title);
+    if (title && !title.includes("@") && !/^(mr|mrs|ms|dr)\.?$/i.test(title)) return title.slice(0, 191);
+  }
+  return "";
 }
 
 /** Reads the whole Refex One directory. Throws a message an administrator can act on. */
@@ -151,7 +171,7 @@ async function runSync(actor: SyncActor): Promise<SyncResult> {
   const local = await db.user.findMany();
   const byEmail = new Map(local.map((user) => [user.email.toLowerCase(), user]));
   const takenKeys = new Set(local.map((user) => user.personKey));
-  const result: SyncResult = { total: people.length, created: 0, renamed: 0, deactivated: 0, phones: 0, unchanged: 0, skippedAdmins: [] };
+  const result: SyncResult = { total: people.length, created: 0, renamed: 0, deactivated: 0, phones: 0, designations: 0, unchanged: 0, skippedAdmins: [] };
   // Placeholder hash for people added by the sync: nobody knows it, and allowing access later sets the real one.
   const lockedHash = bcrypt.hashSync(randomBytes(24).toString("hex"), 10);
 
@@ -160,18 +180,23 @@ async function runSync(actor: SyncActor): Promise<SyncResult> {
     if (!existing) {
       if (!person.active) continue;
       await db.user.create({
-        data: { personKey: personKeyFor(person.email, takenKeys), name: person.name, email: person.email, phone: normalizePhone(person.phone), role: "PENDING", passwordHash: lockedHash, active: false },
+        data: { personKey: personKeyFor(person.email, takenKeys), name: person.name, email: person.email, phone: normalizePhone(person.phone), designation: person.designation, role: "PENDING", passwordHash: lockedHash, active: false },
       });
       result.created += 1;
+      if (person.designation) result.designations += 1;
       continue;
     }
     const data: Partial<User> = {};
     if (person.name && person.name !== existing.name) data.name = person.name;
     // Refex One is the source for the mobile. A number it sends replaces a blank or an older one.
     const phone = normalizePhone(person.phone);
-    if (phone && phone !== ((existing as { phone?: string }).phone ?? "")) {
-      (data as Record<string, unknown>).phone = phone;
+    if (phone && phone !== (existing.phone ?? "")) {
+      data.phone = phone;
       result.phones += 1;
+    }
+    if (person.designation && person.designation !== (existing.designation ?? "")) {
+      data.designation = person.designation;
+      result.designations += 1;
     }
     if (!person.active && existing.active) {
       if (existing.role === "ADMIN" || existing.id === actor.id) result.skippedAdmins.push(existing.email);
@@ -260,6 +285,7 @@ export function describeSync(result: SyncResult) {
     `${result.created} added and waiting for access`,
     `${result.renamed} names updated`,
     `${result.phones} mobile numbers filled from Refex One`,
+    `${result.designations} designations filled from Refex One`,
     `${result.deactivated} switched off because Refex One marks them inactive`,
   ];
   const kept = result.skippedAdmins.length ? ` Administrators kept on although inactive in Refex One: ${result.skippedAdmins.join(", ")}.` : "";

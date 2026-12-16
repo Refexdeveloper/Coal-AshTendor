@@ -97,7 +97,8 @@ export async function userReport(dayParam?: string) {
     return time >= start.getTime() && time < end.getTime();
   };
 
-  const people = users.map((user) => {
+  const refexUsers = users.filter((user) => String(user.email || "").toLowerCase().endsWith("@refex.co.in"));
+  const people = refexUsers.map((user) => {
     const mine = activity.filter((row) => row.userId === user.id);
     const onDay = mine.find((row) => row.day === day);
     const last = mine.reduce<Date | null>((latest, row) => {
@@ -115,6 +116,7 @@ export async function userReport(dayParam?: string) {
       name: user.name,
       email: user.email,
       role: user.role,
+      designation: String(user.designation || ""),
       loggedIn: Boolean(onDay),
       firstSeenAt: onDay?.firstSeenAt ?? null,
       lastSeenAt: onDay?.lastSeenAt ?? null,

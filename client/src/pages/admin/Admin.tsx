@@ -218,7 +218,7 @@ export default function AdminPage() {
       <section className="panel stack" id="people">
         <h2>People</h2>
         <p className="muted">
-          A person who signs in with Refex One is listed here and cannot enter until you allow it. Tick Can sign in, choose a role, and save. The mobile number is filled from Refex One. Only those people can sign in. Their password is CoalAsh@2026.
+          A person who signs in with Refex One is listed here and cannot enter until you allow it. Tick Can sign in, choose a role, and save. The mobile number and designation are filled from Refex One. Only those people can sign in. Their password is CoalAsh@2026.
         </p>
         <form action={run("add-user")} className="form-grid">
           <label>
@@ -504,7 +504,7 @@ function RefexOnePanel({ refexone, users, run, error }: { refexone: Data["refexo
           <h2>Refex One users</h2>
           <p className="muted">
             Brings everyone in the Refex One directory into People. New people wait for access until you allow them below, names are kept up to date, and
-            mobile numbers are filled from Refex One. People Refex One marks inactive lose sign-in. The sync never gives anyone access and never switches off an administrator.
+            mobile numbers and designations are filled from Refex One. People Refex One marks inactive lose sign-in. The sync never gives anyone access and never switches off an administrator.
           </p>
         </div>
         <span className={`pill ${refexone.configured ? "good" : "warn"}`}>{refexone.configured ? "Connected" : "Not set up"}</span>

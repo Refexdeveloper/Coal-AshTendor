@@ -3291,6 +3291,7 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .ur-who { display: flex; flex-direction: column; min-width: 0; }
 .ur-who b { font-size: 0.98rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ur-who small { font-size: 0.76rem; color: #64748b; }
+.ur-who .ur-mail { color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ur-state { margin-left: auto; flex: none; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 800; }
 .ur-state.on { background: #dcfce7; color: #15803d; } .ur-state.off { background: #f1f5f9; color: #64748b; }
 .ur-seen { margin: 0; font-size: 0.8rem; color: #475569; }

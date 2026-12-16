@@ -16,7 +16,10 @@ const ADDED_COLUMNS: Record<string, [string, string][]> = {
     // "Participated" after a missed deadline — do not auto-close again for the same past clock.
     ["lateBidAllowed", "BOOLEAN NOT NULL DEFAULT false"],
   ],
-  User: [["phone", "VARCHAR(32) NOT NULL DEFAULT ''"]],
+  User: [
+    ["phone", "VARCHAR(32) NOT NULL DEFAULT ''"],
+    ["designation", "VARCHAR(191) NOT NULL DEFAULT ''"],
+  ],
   BankGuarantee: [
     ["bgStatus", "VARCHAR(16) NOT NULL DEFAULT ''"],
     // The closure step as JSON: date, amount, charges, charges %, stamp duty, remark.

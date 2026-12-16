@@ -11,6 +11,7 @@ type Person = {
   name: string;
   email: string;
   role: string;
+  designation: string;
   loggedIn: boolean;
   firstSeenAt: string | Date | null;
   lastSeenAt: string | Date | null;
@@ -59,7 +60,7 @@ export default function UserReportPage() {
     .filter((person) =>
       filter === "IN" ? person.loggedIn : filter === "OUT" ? !person.loggedIn : filter === "OPEN" ? person.counts.open > 0 : filter === "LATE" ? person.counts.overdue > 0 : true,
     )
-    .filter((person) => !needle || [person.name, person.email, roleTitle(person)].join(" ").toLowerCase().includes(needle))
+    .filter((person) => !needle || [person.name, person.email, person.designation, roleTitle(person)].join(" ").toLowerCase().includes(needle))
     .sort((a, b) => b.counts.overdue - a.counts.overdue || b.counts.open - a.counts.open || Number(b.loggedIn) - Number(a.loggedIn) || a.name.localeCompare(b.name));
   const count = (key: (typeof FILTERS)[number][0]) =>
     data.people.filter((person) =>
@@ -67,11 +68,12 @@ export default function UserReportPage() {
     ).length;
 
   const download = () => {
-    const header = ["#", "Name", "Role", "Email", `Used the app on ${data.day}`, "First seen", "Last seen", "Sign-ins", "Requests", "Last seen ever", "Open tasks", "Overdue", "Due that day", "Assigned that day", "Done that day", "Completed (all time)", "Assigned (all time)", ...data.week.map((key) => dayLabel(key))];
+    const header = ["#", "Name", "Role", "Designation", "Email", `Used the app on ${data.day}`, "First seen", "Last seen", "Sign-ins", "Requests", "Last seen ever", "Open tasks", "Overdue", "Due that day", "Assigned that day", "Done that day", "Completed (all time)", "Assigned (all time)", ...data.week.map((key) => dayLabel(key))];
     const userRows = data.people.map((person, index) => [
       index + 1,
       person.name,
       roleTitle(person),
+      person.designation,
       person.email,
       person.loggedIn ? "Yes" : "No",
       person.loggedIn ? time(person.firstSeenAt) : "",
@@ -115,7 +117,7 @@ export default function UserReportPage() {
         styles: ["t", "", "", "h", "", "", "", "", "", "", "h"],
       },
       { name: "Users", rows: [header, ...userRows], styles: ["h"], freezeHeader: true },
-      { name: "Not used the app", rows: [header, ...userRows.filter((row) => row[4] === "No")], styles: ["h"], freezeHeader: true },
+      { name: "Not used the app", rows: [header, ...userRows.filter((row) => row[5] === "No")], styles: ["h"], freezeHeader: true },
       { name: "Open tasks", rows: [["Person", "Role", "Tender", "Project", "Client", "Step", "Status", "Due", "Overdue"], ...taskRows], styles: ["h"], freezeHeader: true },
     ]);
   };
@@ -220,7 +222,9 @@ export default function UserReportPage() {
                 </span>
                 <span className="ur-who">
                   <b>{person.name}</b>
-                  <small>{roleTitle(person)}</small>
+                  {person.designation ? <small>{person.designation}</small> : null}
+                  {person.role !== "GROUP_CEO" && roleTitle(person) !== person.designation ? <small>{roleTitle(person)}</small> : null}
+                  <small className="ur-mail">{person.email}</small>
                 </span>
                 <span className={`ur-state ${person.loggedIn ? "on" : "off"}`}>{person.loggedIn ? "● Used the app" : "○ Not used"}</span>
               </div>

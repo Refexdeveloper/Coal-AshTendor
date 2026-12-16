@@ -270,6 +270,22 @@ function phoneFrom(profile: Profile) {
   return "";
 }
 
+const DESIGNATION_CLAIMS = ["designation", "job_title", "jobTitle", "position", "title"];
+
+/** Job title Refex One put on the sign-in, when the assertion carries one. */
+function designationFrom(profile: Profile) {
+  for (const key of DESIGNATION_CLAIMS) {
+    const value = claimText(profile[key]);
+    if (value && !value.includes("@") && !/^(mr|mrs|ms|dr)\.?$/i.test(value)) return value.slice(0, 191);
+  }
+  for (const [key, value] of Object.entries(profile)) {
+    if (!/designation|job.?title|position/i.test(key)) continue;
+    const text = claimText(value);
+    if (text && !text.includes("@")) return text.slice(0, 191);
+  }
+  return "";
+}
+
 function emailFrom(profile: Profile) {
   for (const key of EMAIL_CLAIMS) {
     const text = claimText(profile[key]);
@@ -291,7 +307,7 @@ export async function consumeRefexOne(req: Request, body: Record<string, string>
   const email = emailFrom(profile);
   if (!email) return { error: "Refex One did not include an email address." };
   const phone = phoneFrom(profile);
-  let user = await recordRefexOnePerson(email, displayName(profile, email), phone);
+  let user = await recordRefexOnePerson(email, displayName(profile, email), phone, designationFrom(profile));
   if (!user.active) {
     return { error: `${email} is saved from Refex One. An administrator must allow this person to sign in and choose a role.` };
   }

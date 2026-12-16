@@ -35,15 +35,19 @@ export async function createAccount(input: { name: string; email: string; role: 
 }
 
 /** Stores a Refex One person without letting them sign in until an administrator allows it. */
-export async function recordRefexOnePerson(emailInput: string, nameInput: string, phoneInput = "") {
+export async function recordRefexOnePerson(emailInput: string, nameInput: string, phoneInput = "", designationInput = "") {
   const email = emailInput.trim().toLowerCase();
   const name = nameInput.trim() || email;
   const phone = normalizePhone(phoneInput);
+  const designation = designationInput.trim().slice(0, 191);
   const existing = await db.user.findFirst({ where: { email } });
   if (existing) {
-    if (phone && phone !== ((existing as { phone?: string }).phone ?? "")) {
-      await db.user.update({ where: { id: existing.id }, data: { phone } });
-      return { ...existing, phone };
+    const data: { phone?: string; designation?: string } = {};
+    if (phone && phone !== (existing.phone ?? "")) data.phone = phone;
+    if (designation && designation !== (existing.designation ?? "")) data.designation = designation;
+    if (Object.keys(data).length) {
+      await db.user.update({ where: { id: existing.id }, data });
+      return { ...existing, ...data };
     }
     return existing;
   }
@@ -56,6 +60,7 @@ export async function recordRefexOnePerson(emailInput: string, nameInput: string
       name,
       email,
       phone,
+      designation,
       role: "PENDING",
       passwordHash: bcrypt.hashSync(randomBytes(24).toString("hex"), 10),
       active: false,

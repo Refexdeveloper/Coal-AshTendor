@@ -13,6 +13,9 @@ export interface User {
   personKey: string;
   active: boolean;
   createdAt: Date;
+  phone?: string;
+  /** Job title from Refex One. */
+  designation?: string;
 }
 
 export interface WorkflowTask {

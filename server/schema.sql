@@ -10,6 +10,7 @@ CREATE TABLE `User` (
   `role` VARCHAR(191) NOT NULL,
   `personKey` VARCHAR(191) NOT NULL,
   `active` BOOLEAN NOT NULL DEFAULT true,
+  `designation` VARCHAR(191) NOT NULL DEFAULT '',
   `createdAt` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (`id`),
   UNIQUE KEY `User_email_key` (`email`),
