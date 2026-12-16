@@ -21,6 +21,7 @@ type Person = {
   lastSeenEver: string | Date | null;
   week: { day: string; active: boolean }[];
   weeks: { start: string; end: string; signIns: number; activeDays: number }[];
+  calendar: { day: number; logged: boolean }[];
   counts: { assignedTotal: number; open: number; overdue: number; dueOnDay: number; assignedOnDay: number; doneOnDay: number; completedTotal: number };
   tasks: Task[];
 };
@@ -57,6 +58,18 @@ const monthChoices = (today: string) => {
     return { key, label };
   });
 };
+
+/** Calendar cells for one month: leading blanks, then day 1 through the last day. */
+function monthGrid(month: string, today: string, days: { day: number; logged: boolean }[]) {
+  const [year, mon] = month.split("-").map(Number);
+  const pad = new Date(Date.UTC(year, mon - 1, 1)).getUTCDay();
+  const logged = new Set(days.filter((item) => item.logged).map((item) => item.day));
+  const last = days.length || new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  const todayDay = today.startsWith(month) ? Number(today.slice(8, 10)) : last;
+  const cells: ({ day: number; logged: boolean; future: boolean } | null)[] = Array.from({ length: pad }, () => null);
+  for (let day = 1; day <= last; day += 1) cells.push({ day, logged: logged.has(day), future: day > todayDay });
+  return cells;
+}
 
 const spanLabel = (start: string, end: string) => {
   const part = (key: string) => {
@@ -283,19 +296,23 @@ export default function UserReportPage() {
                   <p className="ur-seen">
                     <b>{person.signIns}</b> sign-in{person.signIns === 1 ? "" : "s"} this month
                   </p>
-                  <ul className="ur-weeks" aria-label="Week-wise sign-ins">
-                    {person.weeks.map((item) => (
-                      <li key={item.start}>
-                        <span>{spanLabel(item.start, item.end)}</span>
-                        <span className="ur-side">
-                          <b>{item.signIns}</b>
-                          <span className={`ur-mark ${item.signIns ? "yes" : "no"}`} title={item.signIns ? "Logged in" : "Not logged in"}>
-                            {item.signIns ? "✓" : "✗"}
-                          </span>
-                        </span>
-                      </li>
+                  <div className="ur-cal" aria-label="Days 1 to the end of the month">
+                    {["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"].map((name) => (
+                      <span key={name} className="ur-cal-h">
+                        {name}
+                      </span>
                     ))}
-                  </ul>
+                    {monthGrid(data.month, data.today, person.calendar).map((cell, index) =>
+                      cell ? (
+                        <span key={cell.day} className={`ur-cal-d${cell.future ? " later" : cell.logged ? " yes" : " no"}`} title={cell.future ? `${cell.day}: not yet` : `${cell.day}: ${cell.logged ? "logged in" : "not logged in"}`}>
+                          <b>{cell.day}</b>
+                          {cell.future ? null : <em>{cell.logged ? "✓" : "✗"}</em>}
+                        </span>
+                      ) : (
+                        <span key={`blank-${index}`} className="ur-cal-d blank" />
+                      ),
+                    )}
+                  </div>
                 </>
               ) : (
                 <>

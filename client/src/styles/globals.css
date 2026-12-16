@@ -3299,6 +3299,15 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .ur-months { display: flex; flex-wrap: wrap; gap: 6px; max-width: 520px; }
 .ur-months button { border: 1px solid #dbe3ee; background: #fff; border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; color: #334155; cursor: pointer; }
 .ur-months button.is-on { background: #0f172a; color: #fff; border-color: #0f172a; }
+.ur-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.ur-cal-h { text-align: center; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #94a3b8; }
+.ur-cal-d { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 28px; border-radius: 7px; background: #f8fafc; }
+.ur-cal-d b { font-size: 0.68rem; font-weight: 800; line-height: 1; color: #334155; }
+.ur-cal-d em { font-style: normal; font-size: 0.68rem; font-weight: 800; line-height: 1; }
+.ur-cal-d.yes { background: #f0fdf4; } .ur-cal-d.yes b, .ur-cal-d.yes em { color: #15803d; }
+.ur-cal-d.no { background: #fef2f2; } .ur-cal-d.no b, .ur-cal-d.no em { color: #b91c1c; }
+.ur-cal-d.later { background: transparent; } .ur-cal-d.later b { color: #cbd5e1; }
+.ur-cal-d.blank { background: transparent; }
 .ur-weeks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ur-weeks li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 0.78rem; color: #475569; }
 .ur-weeks b { color: #0f172a; font-variant-numeric: tabular-nums; }

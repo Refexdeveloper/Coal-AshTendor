@@ -156,6 +156,10 @@ export async function userReport(dayParam?: string, monthParam?: string) {
         signIns: item.days.reduce((sum, key) => sum + Number(mine.find((row) => row.day === key)?.signIns || 0), 0),
         activeDays: item.days.filter((key) => mine.some((row) => row.day === key)).length,
       })),
+      calendar: monthWeeksList.flatMap((item) => item.days).map((key) => ({
+        day: Number(key.slice(8)),
+        logged: mine.some((row) => row.day === key),
+      })),
       counts: {
         assignedTotal: assigned.length,
         open: open.length,
