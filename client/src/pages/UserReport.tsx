@@ -287,7 +287,12 @@ export default function UserReportPage() {
                     {person.weeks.map((item) => (
                       <li key={item.start}>
                         <span>{spanLabel(item.start, item.end)}</span>
-                        <b>{item.signIns}</b>
+                        <span className="ur-side">
+                          <b>{item.signIns}</b>
+                          <span className={`ur-mark ${item.signIns ? "yes" : "no"}`} title={item.signIns ? "Logged in" : "Not logged in"}>
+                            {item.signIns ? "✓" : "✗"}
+                          </span>
+                        </span>
                       </li>
                     ))}
                   </ul>
@@ -306,8 +311,9 @@ export default function UserReportPage() {
                   </p>
                   <span className="ur-week" aria-label="Last 7 days">
                     {person.week.map((item) => (
-                      <i key={item.day} className={item.active ? "on" : ""} title={`${dayLabel(item.day)}: ${item.active ? "used the app" : "not used"}`}>
+                      <i key={item.day} className={item.active ? "yes" : "no"} title={`${dayLabel(item.day)}: ${item.active ? "logged in" : "not logged in"}`}>
                         {dayLabel(item.day).slice(0, 2)}
+                        <em>{item.active ? "✓" : "✗"}</em>
                       </i>
                     ))}
                   </span>

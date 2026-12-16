@@ -3300,11 +3300,17 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 .ur-months button { border: 1px solid #dbe3ee; background: #fff; border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 0.8rem; font-weight: 700; color: #334155; cursor: pointer; }
 .ur-months button.is-on { background: #0f172a; color: #fff; border-color: #0f172a; }
 .ur-weeks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.ur-weeks li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 8px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 0.78rem; color: #475569; }
+.ur-weeks li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 8px; border-radius: 8px; background: #f8fafc; border: 1px solid #eef2f7; font-size: 0.78rem; color: #475569; }
 .ur-weeks b { color: #0f172a; font-variant-numeric: tabular-nums; }
+.ur-side { display: inline-flex; align-items: center; gap: 8px; }
+.ur-mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 0.72rem; font-weight: 800; line-height: 1; }
+.ur-mark.yes { background: #dcfce7; color: #15803d; }
+.ur-mark.no { background: #fee2e2; color: #b91c1c; }
 .ur-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-.ur-week i { font-style: normal; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.66rem; font-weight: 700; background: #f1f5f9; color: #94a3b8; }
-.ur-week i.on { background: #16a34a; color: #fff; }
+.ur-week i { font-style: normal; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; padding: 4px 0; border-radius: 8px; font-size: 0.66rem; font-weight: 700; background: #f8fafc; color: #64748b; }
+.ur-week i em { font-style: normal; font-size: 0.78rem; line-height: 1; }
+.ur-week i.yes { background: #f0fdf4; color: #15803d; }
+.ur-week i.no { background: #fef2f2; color: #b91c1c; }
 .ur-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ur-stats > span { display: flex; flex-direction: column; padding: 8px; border-radius: 12px; background: #f8fafc; border: 1px solid #eef2f7; min-width: 0; }
 .ur-stats b { font-size: 1.15rem; font-weight: 800; color: #1e293b; }
