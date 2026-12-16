@@ -781,7 +781,7 @@ export async function emailsFor(userIds: string[]) {
 }
 
 /** Who reviews a new search result. CC sees the same mail. */
-const NEW_TENDER_TO = ["vishesh.h@refex.co.in", "lokesh.b@refex.co.in", "prasanth.p@refex.co.in"];
+const NEW_TENDER_TO = ["vishesh.h@refex.co.in", "prasanth.p@refex.co.in"];
 const NEW_TENDER_CC = ["dinesh@refex.co.in", "susmitha.s@refex.co.in"];
 
 export type FreshTender = {
@@ -811,7 +811,7 @@ export async function mailNewSearchTenders(found: FreshTender[]) {
   const greeting = `Hi Team,\n\nToday ${count} new ${noun} came. Please review.`;
   await deliver({
     to: NEW_TENDER_TO.join(","),
-    toName: "Vishesh, Lokesh and Prasanth",
+    toName: "Vishesh and Prasanth",
     cc: NEW_TENDER_CC,
     subject: `Today ${count} new ${noun} — please review`,
     text: `${greeting}\n\n${lines.join("\n\n")}${more}\n\nReview the new tenders: ${link}`,

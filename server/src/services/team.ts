@@ -1,5 +1,5 @@
 import { db } from "../db";
-import { OPEN_TASK } from "../utils/labels";
+import { OPEN_TASK, WORKABLE } from "../utils/labels";
 
 /**
  * Who owns each workflow stage, by business line (Ash or Coal) and, for sales input, by state.
@@ -12,7 +12,6 @@ export const BUSINESS_LINES: BusinessLine[] = ["ASH", "COAL"];
 /** The roster. `key` keeps the legacy personKey for people the app already knew by key. */
 export const TEAM = [
   { email: "prasanth.p@refex.co.in", name: "Prasanth P", role: "COORDINATOR" },
-  { email: "lokesh.b@refex.co.in", name: "Lokesh B", role: "COORDINATOR", key: "lokesh" },
   { email: "ranjana.s@refex.co.in", name: "Ranjana S", role: "REVIEWER", key: "ranjana" },
   { email: "sundaralingam.g@refex.co.in", name: "Sundaralingam G", role: "COSTING", key: "sundarlingam" },
   { email: "aditya.ks@refex.co.in", name: "Aditya K S", role: "REVIEWER" },
@@ -40,7 +39,6 @@ export const TEAM = [
 ] as const;
 
 const PRASANTH = "prasanth.p@refex.co.in";
-const LOKESH = "lokesh.b@refex.co.in";
 const RANJANA = "ranjana.s@refex.co.in";
 const SUNDAR = "sundaralingam.g@refex.co.in";
 const ADITYA = "aditya.ks@refex.co.in";
@@ -56,7 +54,7 @@ type Route = string[] | Record<BusinessLine, string[]>;
 
 /** Stage owners from the responsibility list. Sales input is routed by state below. */
 const ROUTES: Record<string, Route> = {
-  DATA_VALIDATION: { ASH: [PRASANTH, LOKESH, RANJANA, SUNDAR], COAL: [ADITYA] },
+  DATA_VALIDATION: { ASH: [PRASANTH, RANJANA, SUNDAR], COAL: [ADITYA] },
   RELEVANCE: { ASH: [RANJANA, VISHESH, SUNDAR], COAL: [ADITYA] },
   EMD_CLARIFICATION: [RANJANA],
   EMD_BG: [KRISHNA, SURYA],
@@ -242,6 +240,40 @@ export async function plannedOwners(tender: RoutingTender & { emdType?: string |
     salesOwner: salesOwner?.name ?? null,
     stages: Object.fromEntries([...wanted.entries()].map(([stage, list]) => [stage, list.map(nameOf)])) as Record<string, string[]>,
   };
+}
+
+const LOKESH_EMAIL = "lokesh.b@refex.co.in";
+
+/**
+ * Lokesh has resigned. His open steps move to Prasanth Pandey, and he is switched off so those
+ * steps no longer list him. New Ash data-validation work is not assigned to him.
+ */
+export async function moveLokeshOpenTasksToPrasanth() {
+  const [lokesh, prasanth] = await Promise.all([
+    db.user.findFirst({ where: { email: LOKESH_EMAIL } }),
+    db.user.findFirst({ where: { email: PRASANTH } }),
+  ]);
+  if (!lokesh || !prasanth || lokesh.id === prasanth.id) return;
+  if (lokesh.active) await db.user.update({ where: { id: lokesh.id }, data: { active: false } });
+  const tasks = await db.workflowTask.findMany({
+    where: { status: { in: [...WORKABLE] }, assigneeIds: { contains: `"${lokesh.id}"` } },
+  });
+  let moved = 0;
+  for (const task of tasks) {
+    let ids: string[] = [];
+    try {
+      const parsed = JSON.parse(task.assigneeIds || "[]");
+      if (!Array.isArray(parsed)) continue;
+      ids = parsed.filter((id): id is string => typeof id === "string");
+    } catch {
+      continue;
+    }
+    if (!ids.includes(lokesh.id)) continue;
+    const next = [...new Set([...ids.filter((id) => id !== lokesh.id), prasanth.id])];
+    await db.workflowTask.update({ where: { id: task.id }, data: { assigneeIds: JSON.stringify(next) } });
+    moved += 1;
+  }
+  if (moved) console.log(`[team] ${moved} open task${moved === 1 ? "" : "s"} moved from Lokesh to Prasanth`);
 }
 
 /** Open relevance reviews on SALE tenders belong to Harshvardhan, including ones already assigned. */

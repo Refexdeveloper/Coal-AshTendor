@@ -8,7 +8,7 @@ import { CLOSED_OVERALL, WORKABLE } from "../utils/labels";
 import { loadReports } from "../services/metrics";
 import { db } from "../db";
 import { publicUser } from "../middleware/auth";
-import { plannedOwners } from "../services/team";
+import { moveLokeshOpenTasksToPrasanth, plannedOwners } from "../services/team";
 import { BOND_MANAGERS, listBonds } from "../services/bonds";
 import { listGuarantees } from "../services/guarantees";
 import { listEmdBoard } from "../services/emd-board";
@@ -662,6 +662,7 @@ views.get("/tenders/:id", async (req, res) => {
   const { repairRelevanceAssignees } = await import("../services/domain");
   await repairRelevanceAssignees(req.params.id).catch(() => undefined);
   await alignEmdInstrument(req.params.id, actor).catch(() => undefined);
+  await moveLokeshOpenTasksToPrasanth().catch(() => undefined);
   const tender = await db.tender.findUnique({
     where: { id: req.params.id },
     include: {
