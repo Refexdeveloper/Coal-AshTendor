@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { lazy, Suspense, Fragment, useEffect, useActionState, useState, useRef, type CSSProperties } from "react";
+import { lazy, Suspense, Fragment, useEffect, useActionState, useState, useRef, type CSSProperties, type ReactNode } from "react";
 import { documentUrl, postAction, toCalendar, useApi } from "@client/api/client";
 import { convertEmdToSdAction, taskAction } from "@client/api/actions";
 import { fxToast } from "@client/components/feature/fx";
@@ -8,6 +8,7 @@ import type { ActionState } from "@client/api/action-state";
 // The portal-document panel (security code, then the files) from Portals, loaded only for website tenders without documents.
 const PortalDocuments = lazy(() => import("@client/pages/portals/SiteWatch").then((module) => ({ default: module.DocumentAccess })));
 import { Submit } from "@client/components/base/submit";
+import { BoundForm } from "@client/components/feature/task-kit";
 import { useActor } from "@client/api/session";
 import type {
   ApprovalRecord,
@@ -228,6 +229,40 @@ function TenderBack() {
         </button>
       ) : null}
     </>
+  );
+}
+
+function StepSave({ tenderId, kind, recordId, children }: { tenderId: string; kind: string; recordId?: string; children: ReactNode }) {
+  return (
+    <BoundForm className="stack">
+      <input type="hidden" name="tenderId" value={tenderId} />
+      <input type="hidden" name="kind" value={kind} />
+      {recordId ? <input type="hidden" name="recordId" value={recordId} /> : null}
+      {children}
+      <Submit name="intent" value="admin-edit">
+        Save this step
+      </Submit>
+    </BoundForm>
+  );
+}
+
+function BoundCosting({ tenderId, recordId, amount, assumptions }: { tenderId: string; recordId: string; amount: number | null; assumptions: string }) {
+  return (
+    <BoundForm className="stack">
+      <input type="hidden" name="tenderId" value={tenderId} />
+      <input type="hidden" name="recordId" value={recordId} />
+      <label>
+        Amount
+        <input name="amount" inputMode="decimal" defaultValue={amount ?? ""} />
+      </label>
+      <label>
+        Notes
+        <textarea name="notes" rows={2} defaultValue={assumptions} />
+      </label>
+      <Submit name="intent" value="edit-costing">
+        Save this value
+      </Submit>
+    </BoundForm>
   );
 }
 
@@ -620,7 +655,7 @@ export default function TenderPage() {
       {tab === "stages" && !salesLogin ? (
         <div className="stack">
           {canSendBack && openTasks.length ? (
-            <TaskCards tenderId={tender.id} tasks={openTasks} bgRequiresBoth={data.bgRequiresBoth} canAuthorize={false} canSendBack canAssign={canSendBack} users={users} salesAssignPeople={data.salesAssignPeople} ctx={ctx} emd={emdDraft} />
+            <TaskCards tenderId={tender.id} tasks={openTasks} bgRequiresBoth={data.bgRequiresBoth} canAuthorize={false} canSendBack canAssign={canSendBack} canAct={actor.role === "ADMIN"} users={users} salesAssignPeople={data.salesAssignPeople} ctx={ctx} emd={emdDraft} />
           ) : null}
           <StageHistory tender={tender} users={users} calendar={calendar} plan={data.plan} />
         </div>
@@ -636,6 +671,7 @@ export default function TenderPage() {
               tenderId={tender.id}
               tasks={openTasks}
               bgRequiresBoth={data.bgRequiresBoth}
+              canAct={actor.role === "ADMIN"}
               canAuthorize={actor.role === "ADMIN" || actor.role === "DEPT_HEAD"}
               canSendBack={canSendBack}
               canAssign={canSendBack}
@@ -649,9 +685,115 @@ export default function TenderPage() {
                 tenderId={tender.id}
                 users={users.map((user) => ({ id: user.id, name: user.name, role: user.role }))}
                 submitterId={tender.submitterId}
+                salesOwnerId={tender.salesOwnerId}
+                relevanceApproved={tender.relevanceStatus === "APPROVED"}
+                admin={actor.role === "ADMIN"}
                 businessLine={data.plan.line}
                 bidSubmitted={bidSubmitted}
               />
+            ) : null}
+            {actor.role === "ADMIN" ? (
+              <section className="panel stack">
+                <header className="panel-head">
+                  <div>
+                    <h2>All step fields</h2>
+                    <p className="muted">Every step is listed here. Change any value and save that step. The workflow does not move.</p>
+                  </div>
+                </header>
+                {tender.tasks.map((task) => (
+                  <StepSave key={task.id} tenderId={tender.id} kind="task" recordId={task.id}>
+                    <h3>{STAGE[task.stage] ?? task.title}</h3>
+                    <p className="muted">{TASK[task.status]?.label ?? task.status}{task.decision ? ` · ${DECISION[task.decision] ?? task.decision}` : ""}</p>
+                    <label>
+                      Notes
+                      <textarea name="comments" rows={2} defaultValue={task.comments} />
+                    </label>
+                  </StepSave>
+                ))}
+                {tender.approvals.map((approval) => (
+                  <StepSave key={approval.id} tenderId={tender.id} kind="approval" recordId={approval.id}>
+                    <h3>{STAGE[approval.stage] ?? approval.stage} decision</h3>
+                    <p className="muted">{DECISION[approval.decision] ?? approval.decision} · {names.get(approval.approverId) ?? "Unknown"}</p>
+                    <label>
+                      Comments
+                      <textarea name="comments" rows={2} defaultValue={approval.comments} />
+                    </label>
+                  </StepSave>
+                ))}
+                {tender.costings.map((record) => (
+                  <div key={record.id}>
+                    <h3>{STAGE[record.stage] ?? record.stage} · v{record.version}</h3>
+                    <BoundCosting tenderId={tender.id} recordId={record.id} amount={record.amount} assumptions={record.assumptions} />
+                  </div>
+                ))}
+                <StepSave tenderId={tender.id} kind="emd">
+                  <h3>EMD</h3>
+                  <label>
+                    Instrument
+                    <select name="instrumentType" defaultValue={tender.emd?.instrumentType || tender.emdType || "UNCLEAR"}>
+                      <option value="BG">Bank Guarantee</option>
+                      <option value="ISB">ISB / Surety Bond</option>
+                      <option value="DD">Demand Draft</option>
+                      <option value="ONLINE">NEFT/RTGS</option>
+                      <option value="EXEMPTION">Exemption</option>
+                      <option value="OTHER">Other</option>
+                      <option value="UNCLEAR">Not confirmed</option>
+                    </select>
+                  </label>
+                  <label>
+                    Amount
+                    <input name="amount" defaultValue={tender.emd?.amount || ""} />
+                  </label>
+                  <label>
+                    Stamp amount
+                    <input name="stampAmount" defaultValue={tender.emd?.stampAmount || ""} />
+                  </label>
+                  <label>
+                    Beneficiary
+                    <input name="beneficiary" defaultValue={tender.emd?.beneficiary || ""} />
+                  </label>
+                  <label>
+                    Reference
+                    <input name="referenceNumber" defaultValue={tender.emd?.referenceNumber || ""} />
+                  </label>
+                  <label>
+                    Exemption basis
+                    <textarea name="exemptionBasis" rows={2} defaultValue={tender.emd?.exemptionBasis || ""} />
+                  </label>
+                  <label>
+                    Notes
+                    <textarea name="notes" rows={2} defaultValue={tender.emd?.notes || ""} />
+                  </label>
+                  <label>
+                    Authority note
+                    <input name="authorityNote" defaultValue={tender.emd?.authorityNote || ""} />
+                  </label>
+                  <label className="check">
+                    <input type="checkbox" name="submittedToAuthority" value="yes" defaultChecked={Boolean(tender.emd?.submittedToAuthority)} />
+                    Submitted to the tendering authority
+                  </label>
+                </StepSave>
+                <StepSave tenderId={tender.id} kind="bid">
+                  <h3>Bid</h3>
+                  <label>
+                    Status
+                    <select name="status" defaultValue={tender.bid?.status || "NOT_YET_SUBMITTED"}>
+                      <option value="NOT_YET_SUBMITTED">Not yet submitted</option>
+                      <option value="BID_SUBMITTED_EVIDENCE_PENDING">Submitted, evidence pending</option>
+                      <option value="BID_SUBMITTED_EVIDENCE_RECORDED">Submitted, evidence recorded</option>
+                    </select>
+                  </label>
+                  <label>
+                    Reference
+                    <input name="referenceNumber" defaultValue={tender.bid?.referenceNumber || ""} />
+                  </label>
+                  <label>
+                    Notes
+                    <textarea name="notes" rows={2} defaultValue={tender.bid?.notes || ""} />
+                  </label>
+                </StepSave>
+                <FieldEditor tenderId={tender.id} fields={editorFields} locked={false} onSaved={() => void reload()} />
+              </section>
             ) : null}
           </div>
           <aside className="stack">
@@ -877,6 +1019,9 @@ export default function TenderPage() {
                     ) : null}
                   </small>
                   <p>{record.assumptions}</p>
+                  {actor.role === "ADMIN" ? (
+                    <BoundCosting tenderId={tender.id} recordId={record.id} amount={record.amount} assumptions={record.assumptions} />
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -921,6 +1066,7 @@ export default function TenderPage() {
             tenderId={tender.id}
             tasks={openTasks.filter((task) => task.stage.startsWith("EMD_"))}
             bgRequiresBoth={data.bgRequiresBoth}
+            canAct={actor.role === "ADMIN"}
             canAuthorize={actor.role === "ADMIN" || actor.role === "DEPT_HEAD"}
             canSendBack={canSendBack}
             canAssign={canSendBack}

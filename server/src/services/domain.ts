@@ -79,7 +79,8 @@ function parseIds(value: string) {
 }
 
 async function assertOpen(actor: Actor, task: { id: string; assigneeIds: string; status: string }) {
-  if (!parseIds(task.assigneeIds).includes(actor.id)) {
+  // An administrator can complete or correct any open step, including one assigned to someone else.
+  if (actor.role !== "ADMIN" && !parseIds(task.assigneeIds).includes(actor.id)) {
     throw new WorkflowError("This task is assigned to someone else.");
   }
   if (task.status === "CANCELLED") {
@@ -188,9 +189,10 @@ export async function alignEmdInstrument(tenderId: string, actor?: Actor) {
     orderBy: { createdAt: "desc" },
   });
   const task = open[0];
+  const movedOn = ["IN_PROGRESS", "PREPARED", "VERIFICATION_PENDING", "COMPLETED", "SUBMITTED_EVIDENCE", "OVERDUE"].includes(tender.emdStatus);
   const already =
     tender.emdType === kind &&
-    (!task || (task.stage === plan.stage && task.title === plan.title && tender.emdStatus === plan.emdStatus));
+    (!task || (task.stage === plan.stage && task.title === plan.title && (movedOn || tender.emdStatus === plan.emdStatus)));
   if (already) return;
   const owners = task ? await ownersFor(plan.stage, tender, plan.stage === "EMD_ISB" ? "EMD_ISB" : "ACCOUNTS") : [];
   if (task) {
@@ -205,7 +207,7 @@ export async function alignEmdInstrument(tenderId: string, actor?: Actor) {
   }
   await db.tender.update({
     where: { id: tenderId },
-    data: { emdType: kind, ...(task ? { emdStatus: plan.emdStatus } : {}) },
+    data: { emdType: kind, ...(task && !movedOn ? { emdStatus: plan.emdStatus } : {}) },
   });
   if (tender.emd) {
     await db.emdRecord.update({ where: { tenderId }, data: { instrumentType: kind } });
@@ -1111,8 +1113,10 @@ export async function submitForRelevance(actor: Actor, taskId: string, confirmed
  * Keeps open Relevance on the current reviewers (Ranjana, Vishesh, Sundaralingam for Ash…):
  * drops Sales people (they belong on Sales input) and adds anyone newly listed in team routing.
  */
-async function stripSalesFromRelevance(task: { id: string; stage: string; status: string; assigneeIds: string; tenderId: string }, tender: { businessLine?: string | null; fields?: { fieldKey: string; extractedValue?: string; correctedValue?: string; correctedAt?: Date | string | null }[] }) {
+async function stripSalesFromRelevance(task: { id: string; stage: string; status: string; assigneeIds: string; tenderId: string; title?: string }, tender: { businessLine?: string | null; fields?: { fieldKey: string; extractedValue?: string; correctedValue?: string; correctedAt?: Date | string | null }[] }) {
   if (task.stage !== "RELEVANCE" || !OPEN_TASK.includes(task.status)) return task;
+  const handed = await db.auditLog.findMany({ where: { tenderId: task.tenderId, action: "Assigned task" }, orderBy: { createdAt: "desc" }, take: 30 });
+  if (handed.some((row: { detail?: string }) => String(row.detail || "").startsWith(`${task.title || "Relevance review"} →`))) return task;
   const ids = parseIds(task.assigneeIds);
   const people = ids.length ? await db.user.findMany({ where: { id: { in: ids } } }) : [];
   const salesIds = new Set(people.filter((user: { role: string }) => user.role === "SALES").map((user: { id: string }) => user.id));
@@ -1744,7 +1748,6 @@ export async function saveEmdProgress(
   const settings = await db.appSettings.findUnique({ where: { id: "default" } });
   let documentId = task.tender.emd?.documentId || "";
   for (const file of input.files ?? []) {
-    if (!allowedUpload(file.name, file.type)) throw new WorkflowError("Evidence must be a PDF, a Word document, an Excel file, a text file, or an image.");
     if (file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError(`${file.name} is larger than 20 MB.`);
     const hash = sha256(file.buffer);
     const existing = await db.tenderDocument.findFirst({ where: { tenderId: task.tenderId, sha256: hash, docType: "EMD_EVIDENCE" } });
@@ -1766,6 +1769,40 @@ export async function saveEmdProgress(
       },
     });
     documentId = document.id;
+  }
+  if (!documentId) {
+    const prior = await db.tenderDocument.findFirst({
+      where: { tenderId: task.tenderId, docType: { in: ["EMD_EVIDENCE", "EMD_DOCUMENT"] } },
+      orderBy: { uploadedAt: "desc" },
+    });
+    if (prior) documentId = prior.id;
+  }
+  // ISB instrument preparation: the upload itself moves the step on to second verification.
+  const isbHandoff =
+    input.intent === "complete" &&
+    task.stage === "EMD_ISB" &&
+    ["PENDING_ISB", "IN_PROGRESS", "NOT_STARTED", "OVERDUE"].includes(task.tender.emdStatus);
+  if (isbHandoff) {
+    if (!documentId) throw new WorkflowError("Upload the ISB document, then send it to second verification.");
+    await writeEmd(task.tenderId, task.stage, {
+      amount: input.amount.trim(),
+      stampAmount: input.stampAmount.trim(),
+      beneficiary: input.beneficiary.trim(),
+      referenceNumber: input.referenceNumber.trim(),
+      exemptionBasis: input.exemptionBasis.trim(),
+      notes: input.notes.trim(),
+      preparationStatus: "PREPARED",
+      documentId,
+      submittedToAuthority: input.submittedToAuthority,
+      authorityNote: input.authorityNote.trim(),
+    });
+    await db.workflowTask.updateMany({
+      where: { id: task.id, status: { in: OPEN_TASK } },
+      data: { status: "IN_PROGRESS", comments: input.notes.trim() || "ISB document uploaded." },
+    });
+    await db.tender.update({ where: { id: task.tenderId }, data: { emdStatus: "VERIFICATION_PENDING" } });
+    await audit(db, { tenderId: task.tenderId, actor, action: "Uploaded ISB document", entity: "EmdRecord", detail: "Sent to second verification." });
+    return;
   }
   if (input.intent === "complete") {
     if (input.preparationStatus !== "Verified") throw new WorkflowError("Mark the instrument verified before completing the EMD task.");
@@ -2235,7 +2272,8 @@ export async function assignTask(actor: Actor, taskId: string, userId: string, r
   const person = await db.user.findFirst({ where: { id: userId, active: true } });
   if (!person) throw new WorkflowError("Choose a person.");
   // Sales is chosen on Relevance approve for the Sales input step — never put them on Relevance itself.
-  if (task.stage === "RELEVANCE" && person.role === "SALES") {
+  // An administrator can still hand any open step, including Relevance, to any person.
+  if (actor.role !== "ADMIN" && task.stage === "RELEVANCE" && person.role === "SALES") {
     throw new WorkflowError("Sales people are not assigned to Relevance review. Approve the tender and choose them as the Sales person — they get the Sales input step only.");
   }
   if (task.stage === "SALES_INPUT") {
@@ -2251,6 +2289,112 @@ export async function assignTask(actor: Actor, taskId: string, userId: string, r
   await audit(db, { tenderId: task.tenderId, actor, action: "Assigned task", entity: "WorkflowTask", detail: `${task.title} → ${person.name}. ${note}` });
   const calendar = await getCalendar();
   await notifyTasks(task.tenderId, [{ ...task, assigneeIds, comments: note, baseAt }], calendar);
+}
+
+/** After relevance is approved, an administrator can change who provides sales input. */
+export async function setSalesOwner(actor: Actor, tenderId: string, userId: string) {
+  if (actor.role !== "ADMIN") throw new WorkflowError("Only an administrator can change the sales person.");
+  const person = await db.user.findFirst({ where: { id: userId, active: true } });
+  if (!person) throw new WorkflowError("Choose a person.");
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) throw new WorkflowError("Tender not found.");
+  if (tender.relevanceStatus !== "APPROVED") throw new WorkflowError("Sales input is chosen once relevance is approved.");
+  await db.tender.update({ where: { id: tenderId }, data: { salesOwnerId: person.id } });
+  const open = await db.workflowTask.findMany({ where: { tenderId, stage: "SALES_INPUT", status: { in: OPEN_TASK } } });
+  for (const task of open) {
+    await db.workflowTask.update({ where: { id: task.id }, data: { assigneeIds: JSON.stringify([person.id]) } });
+  }
+  await audit(db, { tenderId, actor, action: "Assigned task", entity: "WorkflowTask", detail: `Sales costing input → ${person.name}.` });
+}
+
+/** An administrator can correct a finished step's saved values without moving the workflow. */
+export async function adminCorrectStep(
+  actor: Actor,
+  tenderId: string,
+  input: {
+    kind: string;
+    recordId: string;
+    amount: string;
+    stampAmount: string;
+    beneficiary: string;
+    referenceNumber: string;
+    exemptionBasis: string;
+    notes: string;
+    authorityNote: string;
+    preparationStatus: string;
+    instrumentType: string;
+    status: string;
+    comments: string;
+    submitted: boolean;
+  },
+) {
+  if (actor.role !== "ADMIN") throw new WorkflowError("Only an administrator can change a finished step.");
+  const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { emd: true, bid: true } });
+  if (!tender) throw new WorkflowError("Tender not found.");
+  if (input.kind === "task") {
+    const task = await db.workflowTask.findUnique({ where: { id: input.recordId } });
+    if (!task || task.tenderId !== tenderId) throw new WorkflowError("Step not found.");
+    await db.workflowTask.update({ where: { id: task.id }, data: { comments: input.comments.trim() } });
+    await audit(db, { tenderId, actor, action: "Corrected step", entity: "WorkflowTask", detail: task.title });
+    return;
+  }
+  if (input.kind === "approval") {
+    const row = await db.approvalRecord.findUnique({ where: { id: input.recordId } });
+    if (!row || row.tenderId !== tenderId) throw new WorkflowError("Decision not found.");
+    await db.approvalRecord.update({ where: { id: row.id }, data: { comments: input.comments.trim() } });
+    await audit(db, { tenderId, actor, action: "Corrected step", entity: "Approval", detail: row.stage });
+    return;
+  }
+  if (input.kind === "emd") {
+    const data = {
+      instrumentType: input.instrumentType.trim() || tender.emd?.instrumentType || tender.emdType || "UNCLEAR",
+      amount: input.amount.trim(),
+      stampAmount: input.stampAmount.trim(),
+      beneficiary: input.beneficiary.trim(),
+      referenceNumber: input.referenceNumber.trim(),
+      exemptionBasis: input.exemptionBasis.trim(),
+      notes: input.notes.trim(),
+      authorityNote: input.authorityNote.trim(),
+      preparationStatus: input.preparationStatus.trim() || tender.emd?.preparationStatus || "NOT_STARTED",
+      submittedToAuthority: input.submitted,
+    };
+    await db.emdRecord.upsert({
+      where: { tenderId },
+      create: { tenderId, ...data },
+      update: data,
+    });
+    await db.tender.update({ where: { id: tenderId }, data: { emdType: data.instrumentType } });
+    await audit(db, { tenderId, actor, action: "Corrected step", entity: "EmdRecord", detail: "EMD" });
+    return;
+  }
+  if (input.kind === "bid") {
+    const status = input.status.trim() || tender.bid?.status || "NOT_YET_SUBMITTED";
+    const data = { status, referenceNumber: input.referenceNumber.trim(), notes: input.notes.trim() };
+    await db.bidSubmission.upsert({
+      where: { tenderId },
+      create: { tenderId, submitterId: tender.submitterId || "", ...data },
+      update: data,
+    });
+    await db.tender.update({ where: { id: tenderId }, data: { bidStatus: status } });
+    await audit(db, { tenderId, actor, action: "Corrected step", entity: "BidSubmission", detail: "Bid" });
+    return;
+  }
+  throw new WorkflowError("Choose which step to correct.");
+}
+
+/** An administrator can correct a costing or sales-input amount after it was saved. */
+export async function updateCostingRecord(actor: Actor, tenderId: string, recordId: string, amountRaw: string, assumptions: string) {
+  if (actor.role !== "ADMIN") throw new WorkflowError("Only an administrator can change a saved costing.");
+  const row = await db.costingRecord.findUnique({ where: { id: recordId } });
+  if (!row || row.tenderId !== tenderId) throw new WorkflowError("Costing record not found.");
+  const amount = parseInr(amountRaw);
+  const note = assumptions.trim();
+  await db.costingRecord.update({ where: { id: row.id }, data: { amount, assumptions: note || row.assumptions } });
+  if (row.stage === "FINAL_COSTING") {
+    const latest = await db.costingRecord.findFirst({ where: { tenderId, stage: "FINAL_COSTING" }, orderBy: { version: "desc" } });
+    if (latest?.id === row.id) await db.tender.update({ where: { id: tenderId }, data: { finalCostingValue: amount } });
+  }
+  await audit(db, { tenderId, actor, action: "Corrected costing", entity: "CostingRecord", detail: `${row.stage} v${row.version}${amount != null ? ` · ${amount}` : ""}` });
 }
 
 export async function assignSubmitter(actor: Actor, tenderId: string, submitterId: string) {

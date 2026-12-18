@@ -221,6 +221,7 @@ export function TaskCards({
   bgRequiresBoth,
   canSendBack = false,
   canAssign = false,
+  canAct = false,
   users = [],
   salesAssignPeople = [],
   ctx,
@@ -232,6 +233,8 @@ export function TaskCards({
   bgRequiresBoth: boolean;
   canSendBack?: boolean;
   canAssign?: boolean;
+  /** Administrator can fill and change any open step, not only one assigned to them. */
+  canAct?: boolean;
   users?: { id: string; name: string; email?: string; role: string; active?: boolean }[];
   /** Server list for Relevance sales owner (Sales + Vishesh + Harshvardhan). */
   salesAssignPeople?: { id: string; name: string; email?: string; role?: string }[];
@@ -262,7 +265,7 @@ export function TaskCards({
               <b>Latest note:</b> {task.comments}
             </p>
           ) : null}
-          {task.mine ? (
+          {task.mine || canAct ? (
             <TaskForm
               task={task}
               tenderId={tenderId}
@@ -294,31 +297,64 @@ export function ManagePanel({
   tenderId,
   users,
   submitterId,
+  salesOwnerId = null,
+  relevanceApproved = false,
+  admin = false,
   businessLine,
   bidSubmitted,
 }: {
   tenderId: string;
   users: { id: string; name: string; role: string }[];
   submitterId: string | null;
+  salesOwnerId?: string | null;
+  relevanceApproved?: boolean;
+  admin?: boolean;
   businessLine: string;
   bidSubmitted: boolean;
 }) {
   const current = users.find((user) => user.id === submitterId);
+  const sales = users.find((user) => user.id === salesOwnerId);
   return (
     <details className="panel manage">
       <summary>
         <span>
           <strong>Manage this tender</strong>
-          <small>{businessLine === "COAL" ? "Coal" : "Ash"} team · bid submitter{current ? `: ${current.name}` : " not assigned"} · close without bidding{bidSubmitted ? " · record outcome" : ""}</small>
+          <small>{businessLine === "COAL" ? "Coal" : "Ash"} team · bid submitter{current ? `: ${current.name}` : " not assigned"}{sales ? ` · sales: ${sales.name}` : ""} · close without bidding{bidSubmitted ? " · record outcome" : ""}</small>
         </span>
       </summary>
       <div className="split-2">
         <LineForm tenderId={tenderId} businessLine={businessLine} />
         <AssignForm tenderId={tenderId} users={users} submitterId={submitterId} />
+        {admin && relevanceApproved ? <SalesOwnerForm tenderId={tenderId} users={users} salesOwnerId={salesOwnerId} /> : null}
         {bidSubmitted ? <OutcomeForm tenderId={tenderId} /> : <CloseForm tenderId={tenderId} />}
         {bidSubmitted ? <CloseForm tenderId={tenderId} /> : null}
       </div>
     </details>
+  );
+}
+
+function SalesOwnerForm({ tenderId, users, salesOwnerId }: { tenderId: string; users: { id: string; name: string; role: string }[]; salesOwnerId: string | null }) {
+  const people = users.slice().sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <BoundForm>
+      <h3 className="wide">Sales input</h3>
+      <p className="muted wide">Relevance is already approved. Choose who provides the sales values. Any person can be selected.</p>
+      <input type="hidden" name="tenderId" value={tenderId} />
+      <label className="wide">
+        Sales person
+        <select name="salesOwnerId" defaultValue={salesOwnerId ?? ""} required>
+          <option value="">Choose a person</option>
+          {people.map((user) => (
+            <option key={user.id} value={user.id}>
+              {user.name} · {ROLES[user.role] ?? user.role}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Submit name="intent" value="set-sales-owner">
+        Save sales person
+      </Submit>
+    </BoundForm>
   );
 }
 
@@ -524,7 +560,7 @@ function TaskForm({
             <option>Prepared</option>
           </select>
         </label>
-        <FilePick name="files" multiple label={task.stage === "EMD_ISB" ? "Evidence document" : "Evidence"} hint="Word, PDF, Excel, a scan or a text file. Several files at once. Excel is stored, and only the Group CEO can open it." />
+        <FilePick name="files" multiple label={task.stage === "EMD_ISB" ? "ISB document" : "Evidence"} hint={task.stage === "EMD_ISB" ? "Upload the surety bond. This sends the step to second verification." : "Word, PDF, Excel, a scan or a text file. Several files at once. Excel is stored, and only the Group CEO can open it."} accept="" />
         <label className="wide">
           Notes
           <textarea name="notes" rows={2} defaultValue={emd?.notes} />
@@ -542,7 +578,7 @@ function TaskForm({
             Save progress
           </Submit>
           <Submit name="intent" value="emd-complete">
-            Mark verified
+            {task.stage === "EMD_ISB" && emd?.preparationStatus !== "PREPARED" && emd?.preparationStatus !== "VERIFIED" ? "Upload and go to second verification" : "Mark verified"}
           </Submit>
         </div>
       </BoundForm>

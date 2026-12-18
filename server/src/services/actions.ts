@@ -201,6 +201,27 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
     } else if (intent === "exception") await domain.completeException(actor, taskId, notes);
     else if (intent === "set-line") await domain.setBusinessLine(actor, tenderId, String(formData.get("businessLine") || ""));
     else if (intent === "assign-submitter") await domain.assignSubmitter(actor, tenderId, String(formData.get("submitterId") || ""));
+    else if (intent === "set-sales-owner") await domain.setSalesOwner(actor, tenderId, String(formData.get("salesOwnerId") || ""));
+    else if (intent === "edit-costing") {
+      await domain.updateCostingRecord(actor, tenderId, String(formData.get("recordId") || ""), String(formData.get("amount") || ""), notes);
+    } else if (intent === "admin-edit") {
+      await domain.adminCorrectStep(actor, tenderId, {
+        kind: String(formData.get("kind") || ""),
+        recordId: String(formData.get("recordId") || ""),
+        amount: String(formData.get("amount") || ""),
+        stampAmount: String(formData.get("stampAmount") || ""),
+        beneficiary: String(formData.get("beneficiary") || ""),
+        referenceNumber: String(formData.get("referenceNumber") || ""),
+        exemptionBasis: String(formData.get("exemptionBasis") || ""),
+        notes,
+        authorityNote: String(formData.get("authorityNote") || ""),
+        preparationStatus: String(formData.get("preparationStatus") || ""),
+        instrumentType: String(formData.get("instrumentType") || ""),
+        status: String(formData.get("status") || ""),
+        comments: String(formData.get("comments") || notes),
+        submitted: formData.get("submittedToAuthority") === "yes",
+      });
+    }
     else if (intent === "close") await domain.closeBusiness(actor, tenderId, notes);
     else if (intent === "deadline-participated" || intent === "deadline-not-participated") {
       const result = await domain.resolveDeadlineMiss(actor, tenderId, intent === "deadline-participated" ? "participated" : "not-participated", notes);
