@@ -444,6 +444,11 @@ async function rememberManual(tenderId: string, key: string, value: string, acto
 }
 
 async function notifyTasks(tenderId: string, tasks: WorkflowTask[], calendar: Calendar, event = "TASK_ASSIGNED") {
+  // Owners are told after the step is saved, so the person who submitted is not held on mail.
+  void sendTaskNotices(tenderId, tasks, calendar, event).catch((error) => console.error("Task notice failed", error));
+}
+
+async function sendTaskNotices(tenderId: string, tasks: WorkflowTask[], calendar: Calendar, event: string) {
   // WhatsApp, as in the P2P app: each new owner of a step gets a short notice with a link to the tender.
   if (event === "TASK_ASSIGNED" && tasks.length) {
     await whatsAppForSteps(tenderId, tasks).catch((error) => console.error("WhatsApp notice failed", error));
@@ -1015,6 +1020,7 @@ export async function updateFields(actor: Actor, tenderId: string, values: Recor
     });
   }
   await refreshMaster(tenderId, actor);
+  await syncBusinessLineFromNotice(tenderId);
   await alignEmdInstrument(tenderId, actor);
   const warnings: string[] = [];
   let reopened = false;
@@ -2172,13 +2178,30 @@ export async function evaluateReadiness(tenderId: string) {
   }
 }
 
-/** Ash or Coal from the project name, work description and scope. */
+const COAL_TYPES = new Set(["coal transportation", "coal supply", "ob removal", "crushing", "loading", "rail", "rcr", "rcr coal", "coal"]);
+const ASH_TYPES = new Set(["dstn", "lla", "rc", "sale", "o&m", "rcr ash", "sale of ash"]);
+
+/** Ash or Coal from the saved tender type, otherwise from the project name, work description and scope. */
 async function detectTenderLine(tenderId: string): Promise<BusinessLine> {
   const tender = await db.tender.findUnique({ where: { id: tenderId }, include: { fields: true } });
   if (!tender) return "ASH";
+  const category = valueOf(tender.fields.find((field: FieldRow) => field.fieldKey === "tender_category")).toLowerCase();
+  if (COAL_TYPES.has(category)) return "COAL";
+  if (ASH_TYPES.has(category)) return "ASH";
   const read = ["project_name", "work_description", "scope"];
   const text = [tender.projectName, ...tender.fields.filter((field: FieldRow) => read.includes(field.fieldKey)).map((field: FieldRow) => effectiveValue(field))].join(" ");
   return detectLine(text);
+}
+
+/** Keeps the Ash/Coal chip in step with the notice, unless someone has chosen the line by hand. */
+export async function syncBusinessLineFromNotice(tenderId: string) {
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) return;
+  const chosen = await db.auditLog.findFirst({ where: { tenderId, action: "Changed business line" } });
+  if (chosen) return;
+  const line = await detectTenderLine(tenderId);
+  if (!line || line === tender.businessLine) return;
+  await db.tender.update({ where: { id: tenderId }, data: { businessLine: line } });
 }
 
 /** Moves a tender between the Ash and Coal teams. Later stages are routed to the new team. */

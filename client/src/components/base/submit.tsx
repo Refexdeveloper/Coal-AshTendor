@@ -33,7 +33,7 @@ export function Submit({
   const { pending } = useFormPending();
   return (
     <button className={`btn ${variant}`} name={name} value={value} disabled={pending || disabled}>
-      {pending ? "Saving…" : children}
+      {children}
     </button>
   );
 }

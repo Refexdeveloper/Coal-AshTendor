@@ -113,7 +113,8 @@ export async function postAction(name: string, formData: FormData): Promise<Acti
   if (response.status === 401) toSignIn();
   const exchange = { method: "POST", url, status: response.status, request, response: text.slice(0, 8000) };
   if (!response.ok) return { error: body?.error || `Request failed (${response.status})`, exchange };
-  await revalidate();
+  // The submit result is ready. Refreshing the screen must not hold the button on "Saving…".
+  void revalidate();
   return body?.error ? { ...body, exchange } : body;
 }
 

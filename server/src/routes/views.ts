@@ -3,7 +3,7 @@ import multer from "multer";
 import { ssoStatus } from "../services/refexone";
 import { directoryConfigured, lastSync, syncSchedule } from "../services/refexone-directory";
 import type { Calendar } from "../utils/calendar";
-import { alignEmdInstrument, canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr } from "../services/domain";
+import { alignEmdInstrument, canEditFields, getCalendar, kickAutomation, readinessChecklist, releaseStuckOcr, syncBusinessLineFromNotice } from "../services/domain";
 import { CLOSED_OVERALL, WORKABLE } from "../utils/labels";
 import { loadReports } from "../services/metrics";
 import { db } from "../db";
@@ -660,11 +660,13 @@ views.get("/guarantees/:id", async (req, res) => {
 views.get("/tenders/:id", async (req, res) => {
   const actor = req.actor!;
   await kickAutomation();
-  await releaseStuckOcr(req.params.id, actor).catch(() => undefined);
+  // Stuck OCR is recovered in the background so opening or refreshing the tender is not held on it.
+  void releaseStuckOcr(req.params.id, actor).catch(() => undefined);
   const { repairRelevanceAssignees } = await import("../services/domain");
   await repairRelevanceAssignees(req.params.id).catch(() => undefined);
   await alignEmdInstrument(req.params.id, actor).catch(() => undefined);
   await moveLokeshOpenTasksToPrasanth().catch(() => undefined);
+  await syncBusinessLineFromNotice(req.params.id).catch(() => undefined);
   const tender = await db.tender.findUnique({
     where: { id: req.params.id },
     include: {

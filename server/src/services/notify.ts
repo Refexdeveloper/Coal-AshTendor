@@ -643,6 +643,19 @@ export async function notifyAddresses(options: {
   /** Ignore an earlier notice for this task from before this moment (a send-back or a fresh assignment). */
   since?: Date;
 }) {
+  // The step is already saved. Mail and attachments go out after the person gets the submit response.
+  void sendAddresses(options).catch((error) => console.error("Notice email failed", error));
+}
+
+async function sendAddresses(options: {
+  tenderId: string;
+  taskId?: string;
+  event: string;
+  templateEvent?: string;
+  addresses: { email: string; name: string }[];
+  extra?: Record<string, string>;
+  since?: Date;
+}) {
   const unique = new Map<string, { email: string; name: string }>();
   for (const address of options.addresses) {
     const email = address.email.trim().toLowerCase();
