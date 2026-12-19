@@ -220,6 +220,8 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
         status: String(formData.get("status") || ""),
         comments: String(formData.get("comments") || notes),
         submitted: formData.get("submittedToAuthority") === "yes",
+        decision: String(formData.get("decision") || ""),
+        salesOwnerId: String(formData.get("salesOwnerId") || ""),
       });
     }
     else if (intent === "close") await domain.closeBusiness(actor, tenderId, notes);

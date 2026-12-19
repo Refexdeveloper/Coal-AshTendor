@@ -704,6 +704,33 @@ export default function TenderPage() {
                   <StepSave key={task.id} tenderId={tender.id} kind="task" recordId={task.id}>
                     <h3>{STAGE[task.stage] ?? task.title}</h3>
                     <p className="muted">{TASK[task.status]?.label ?? task.status}{task.decision ? ` · ${DECISION[task.decision] ?? task.decision}` : ""}</p>
+                    {task.stage === "RELEVANCE" ? (
+                      <>
+                        <label>
+                          Should Coal &amp; Ash pursue this tender?
+                          <select key={`decision:${task.decision}:${tender.relevanceStatus}`} name="decision" defaultValue={task.decision === "APPROVED" || task.decision === "REJECTED" ? task.decision : tender.relevanceStatus === "APPROVED" || tender.relevanceStatus === "REJECTED" ? tender.relevanceStatus : ""}>
+                            <option value="">Not decided</option>
+                            <option value="APPROVED">Yes, approve</option>
+                            <option value="REJECTED">No, reject</option>
+                          </select>
+                        </label>
+                        <label>
+                          Assign Sales person
+                          <select key={`sales:${tender.salesOwnerId ?? ""}`} name="salesOwnerId" defaultValue={tender.salesOwnerId ?? ""}>
+                            <option value="">Choose who owns Sales costing for this tender</option>
+                            {users
+                              .filter((user) => user.active)
+                              .slice()
+                              .sort((a, b) => a.name.localeCompare(b.name))
+                              .map((user) => (
+                                <option key={user.id} value={user.id}>
+                                  {user.name}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                      </>
+                    ) : null}
                     <label>
                       Notes
                       <textarea name="comments" rows={2} defaultValue={task.comments} />

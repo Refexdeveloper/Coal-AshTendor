@@ -2326,6 +2326,8 @@ export async function adminCorrectStep(
     status: string;
     comments: string;
     submitted: boolean;
+    decision: string;
+    salesOwnerId: string;
   },
 ) {
   if (actor.role !== "ADMIN") throw new WorkflowError("Only an administrator can change a finished step.");
@@ -2334,7 +2336,35 @@ export async function adminCorrectStep(
   if (input.kind === "task") {
     const task = await db.workflowTask.findUnique({ where: { id: input.recordId } });
     if (!task || task.tenderId !== tenderId) throw new WorkflowError("Step not found.");
-    await db.workflowTask.update({ where: { id: task.id }, data: { comments: input.comments.trim() } });
+    const comments = input.comments.trim();
+    const decision = input.decision.trim();
+    if (task.stage === "RELEVANCE" && decision && decision !== "APPROVED" && decision !== "REJECTED") {
+      throw new WorkflowError("Choose Yes, approve or No, reject.");
+    }
+    if (task.stage === "RELEVANCE" && decision === "REJECTED" && comments.length < 3) {
+      throw new WorkflowError("Rejection comments are required.");
+    }
+    if (task.stage === "RELEVANCE" && decision === "APPROVED" && !input.salesOwnerId.trim()) {
+      throw new WorkflowError("Choose the Sales person for this tender before approving.");
+    }
+    await db.workflowTask.update({
+      where: { id: task.id },
+      data: { comments, ...(task.stage === "RELEVANCE" && decision ? { decision } : {}) },
+    });
+    if (task.stage === "RELEVANCE" && decision) {
+      await db.tender.update({ where: { id: tenderId }, data: { relevanceStatus: decision } });
+      const approval = await db.approvalRecord.findFirst({ where: { tenderId, stage: "RELEVANCE" }, orderBy: { createdAt: "desc" } });
+      if (approval) await db.approvalRecord.update({ where: { id: approval.id }, data: { decision, comments } });
+    }
+    if (task.stage === "RELEVANCE" && input.salesOwnerId.trim()) {
+      const person = await db.user.findFirst({ where: { id: input.salesOwnerId.trim(), active: true } });
+      if (!person) throw new WorkflowError("Choose a person.");
+      await db.tender.update({ where: { id: tenderId }, data: { salesOwnerId: person.id } });
+      const open = await db.workflowTask.findMany({ where: { tenderId, stage: "SALES_INPUT", status: { in: OPEN_TASK } } });
+      for (const salesTask of open) {
+        await db.workflowTask.update({ where: { id: salesTask.id }, data: { assigneeIds: JSON.stringify([person.id]) } });
+      }
+    }
     await audit(db, { tenderId, actor, action: "Corrected step", entity: "WorkflowTask", detail: task.title });
     return;
   }
