@@ -87,18 +87,20 @@ const CEO_TABS = [
   ["documents", "Documents"],
 ] as const;
 
+type TenderDetail = Tender & {
+  fields: TenderField[];
+  documents: TenderDocument[];
+  tasks: WorkflowTask[];
+  costings: CostingRecord[];
+  approvals: ApprovalRecord[];
+  emd: EmdRecord | null;
+  bid: BidSubmission | null;
+  audits: AuditLog[];
+  notifications: NotificationLog[];
+};
+
 type Data = {
-  tender: Tender & {
-    fields: TenderField[];
-    documents: TenderDocument[];
-    tasks: WorkflowTask[];
-    costings: CostingRecord[];
-    approvals: ApprovalRecord[];
-    emd: EmdRecord | null;
-    bid: BidSubmission | null;
-    audits: AuditLog[];
-    notifications: NotificationLog[];
-  };
+  tender: TenderDetail;
   users: PublicUser[];
   /** Relevance Assign Sales person list (Sales Team + Vishesh + Harshvardhan). */
   salesAssignPeople?: { id: string; name: string; email?: string; role?: string }[];
@@ -245,6 +247,115 @@ function StepSave({ tenderId, kind, recordId, children }: { tenderId: string; ki
         Save this step
       </Submit>
     </BoundForm>
+  );
+}
+
+const STEP_FILE_TYPES: Record<string, string[]> = {
+  DRAFT_COSTING: ["COSTING_DRAFT"],
+  SALES_INPUT: ["COSTING_SALES"],
+  FINAL_COSTING: ["COSTING_FINAL"],
+  BID_SUBMISSION: ["SUBMISSION_EVIDENCE"],
+  EMD_CLARIFICATION: ["EMD_DOCUMENT", "EMD_EVIDENCE"],
+  EMD_BG: ["EMD_DOCUMENT", "EMD_EVIDENCE"],
+  EMD_ISB: ["EMD_DOCUMENT", "EMD_EVIDENCE"],
+  EMD_EXEMPTION: ["EMD_DOCUMENT", "EMD_EVIDENCE"],
+  EMD_OTHER: ["EMD_DOCUMENT", "EMD_EVIDENCE"],
+};
+
+function parseAssignees(ids: string) {
+  try {
+    return JSON.parse(ids) as string[];
+  } catch {
+    return [];
+  }
+}
+
+function ownerStepFiles(task: WorkflowTask, tender: TenderDetail, users: PublicUser[]) {
+  const admins = new Set(users.filter((user) => user.role === "ADMIN").map((user) => user.id));
+  const owners = new Set(parseAssignees(task.assigneeIds));
+  if (task.completedById) owners.add(task.completedById);
+  const costing = tender.costings.filter((record) => record.stage === task.stage).sort((a, b) => b.version - a.version)[0];
+  if (costing?.createdById) owners.add(costing.createdById);
+  const types = STEP_FILE_TYPES[task.stage] ?? (task.stage.startsWith("EMD") ? ["EMD_DOCUMENT", "EMD_EVIDENCE"] : ["SUPPORTING"]);
+  const attached = new Set<string>();
+  if (costing?.documentId) attached.add(costing.documentId);
+  if (task.stage.startsWith("EMD") && tender.emd?.documentId) attached.add(tender.emd.documentId);
+  if (task.stage === "BID_SUBMISSION" && tender.bid?.evidenceDocumentId) attached.add(tender.bid.evidenceDocumentId);
+  return tender.documents.filter((document) => {
+    if (admins.has(document.uploadedById)) return false;
+    if (!owners.has(document.uploadedById)) return false;
+    return types.includes(document.docType) || attached.has(document.id);
+  });
+}
+
+function StepOwnerWork({
+  task,
+  tender,
+  users,
+  names,
+}: {
+  task: WorkflowTask;
+  tender: TenderDetail;
+  users: PublicUser[];
+  names: Map<string, string>;
+}) {
+  const costing = tender.costings.filter((record) => record.stage === task.stage).sort((a, b) => b.version - a.version)[0];
+  const approval = tender.approvals.filter((record) => record.stage === task.stage || record.taskId === task.id).at(-1);
+  const files = ownerStepFiles(task, tender, users);
+  const rows: [string, string][] = [];
+  if (task.decision && DECISION[task.decision]) rows.push(["Decision", DECISION[task.decision]]);
+  if (task.comments) rows.push(["Notes", task.comments]);
+  if (task.stage === "RELEVANCE" && tender.salesOwnerId) rows.push(["Sales person", names.get(tender.salesOwnerId) ?? "Assigned"]);
+  if (costing) {
+    if (costing.amount != null) rows.push(["Amount", inr(costing.amount)]);
+    if (costing.assumptions) rows.push(["Costing notes", costing.assumptions]);
+  }
+  if (approval?.comments && approval.comments !== task.comments) rows.push(["Approval comments", approval.comments]);
+  if (task.stage === "EMD_CLARIFICATION" || task.stage.startsWith("EMD")) {
+    const instrument = tender.emd?.instrumentType || tender.emdType;
+    if (instrument) rows.push(["Instrument", EMD_TYPE[instrument] ?? instrument]);
+    if (tender.emd?.amount) rows.push(["EMD amount", tender.emd.amount]);
+    if (tender.emd?.beneficiary) rows.push(["Beneficiary", tender.emd.beneficiary]);
+    if (tender.emd?.referenceNumber) rows.push(["Reference", tender.emd.referenceNumber]);
+    if (tender.emd?.notes) rows.push(["EMD notes", tender.emd.notes]);
+    const request = parseBgRequest(tender.emd?.bgRequest);
+    if (request?.beneficiaryName) rows.push(["BG beneficiary", request.beneficiaryName]);
+    if (request?.amount) rows.push(["BG amount", request.amount]);
+  }
+  if (task.stage === "BID_SUBMISSION" && tender.bid) {
+    rows.push(["Bid status", BID[tender.bid.status]?.label ?? tender.bid.status]);
+    if (tender.bid.referenceNumber) rows.push(["Bid reference", tender.bid.referenceNumber]);
+    if (tender.bid.notes) rows.push(["Bid notes", tender.bid.notes]);
+  }
+  return (
+    <div className="stack">
+      {rows.length ? (
+        <dl className="kv">
+          {rows.map(([label, value]) => (
+            <Fragment key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      ) : (
+        <p className="muted">The step owner has not entered values yet.</p>
+      )}
+      {files.length ? (
+        <ul>
+          {files.map((document) => (
+            <li key={document.id}>
+              <a href={documentUrl(document.id)} target="_blank" rel="noreferrer">
+                {document.fileName}
+              </a>
+              <span className="muted"> · {names.get(document.uploadedById) ?? "Step owner"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">No file uploaded by the step owner.</p>
+      )}
+    </div>
   );
 }
 
@@ -723,6 +834,7 @@ export default function TenderPage() {
                     <div key={task.id}>
                       <h3>{STAGE[task.stage] ?? task.title}</h3>
                       <p className="muted">{names.get(assigned(task.assigneeIds)[0] ?? "") || "Owner"} · {TASK[task.status]?.label ?? task.status}</p>
+                      <StepOwnerWork task={task} tender={tender} users={users} names={names} />
                       {owner ? (
                         <BoundForm className="stack">
                           <input type="hidden" name="tenderId" value={tender.id} />
@@ -795,6 +907,7 @@ export default function TenderPage() {
                       Notes
                       <textarea name="comments" rows={2} defaultValue={task.comments} />
                     </label>
+                    <StepOwnerWork task={task} tender={tender} users={users} names={names} />
                   </StepSave>
                 ))}
                 {tender.approvals.map((approval) => (
@@ -808,7 +921,9 @@ export default function TenderPage() {
                   </StepSave>
                 ))}
                 {tender.costings.map((record) => {
-                  const sheet = tender.documents.find((document) => document.id === record.documentId);
+                  const task = tender.tasks.find((item) => item.stage === record.stage);
+                  const ownerFiles = task ? ownerStepFiles(task, tender, users) : [];
+                  const sheet = ownerFiles.find((document) => document.id === record.documentId) ?? ownerFiles[0];
                   return (
                     <div key={record.id}>
                       <h3>{STAGE[record.stage] ?? record.stage} · v{record.version}</h3>
@@ -817,7 +932,7 @@ export default function TenderPage() {
                         recordId={record.id}
                         amount={record.amount}
                         assumptions={record.assumptions}
-                        documentId={record.documentId}
+                        documentId={sheet?.id}
                         documentName={sheet?.fileName}
                       />
                     </div>
@@ -878,8 +993,9 @@ export default function TenderPage() {
                     ));
                   })()}
                   {(() => {
-                    const docs = tender.documents.filter((document) => document.docType === "EMD_DOCUMENT" || document.docType === "EMD_EVIDENCE" || document.id === tender.emd?.documentId);
-                    if (!docs.length) return <p className="muted">No EMD document uploaded.</p>;
+                    const task = tender.tasks.find((item) => item.stage === "EMD_CLARIFICATION");
+                    const docs = task ? ownerStepFiles(task, tender, users) : [];
+                    if (!docs.length) return <p className="muted">No EMD document uploaded by the step owner.</p>;
                     return (
                       <ul>
                         {docs.map((document) => (
@@ -958,6 +1074,22 @@ export default function TenderPage() {
                     Notes
                     <textarea name="notes" rows={2} defaultValue={tender.bid?.notes || ""} />
                   </label>
+                  {(() => {
+                    const task = tender.tasks.find((item) => item.stage === "BID_SUBMISSION");
+                    const docs = task ? ownerStepFiles(task, tender, users) : [];
+                    if (!docs.length) return <p className="muted">No acknowledgement uploaded by the step owner.</p>;
+                    return (
+                      <ul>
+                        {docs.map((document) => (
+                          <li key={document.id}>
+                            <a href={documentUrl(document.id)} target="_blank" rel="noreferrer">
+                              {document.fileName}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
                 </StepSave>
                 <FieldEditor tenderId={tender.id} fields={editorFields} locked={false} onSaved={() => void reload()} />
               </section>
@@ -1192,8 +1324,16 @@ export default function TenderPage() {
                       recordId={record.id}
                       amount={record.amount}
                       assumptions={record.assumptions}
-                      documentId={record.documentId}
-                      documentName={tender.documents.find((document) => document.id === record.documentId)?.fileName}
+                      documentId={(() => {
+                        const task = tender.tasks.find((item) => item.stage === record.stage);
+                        const files = task ? ownerStepFiles(task, tender, users) : [];
+                        return (files.find((document) => document.id === record.documentId) ?? files[0])?.id;
+                      })()}
+                      documentName={(() => {
+                        const task = tender.tasks.find((item) => item.stage === record.stage);
+                        const files = task ? ownerStepFiles(task, tender, users) : [];
+                        return (files.find((document) => document.id === record.documentId) ?? files[0])?.fileName;
+                      })()}
                     />
                   ) : null}
                 </li>
