@@ -75,7 +75,7 @@ const FIELD_SECTIONS = [
   [11, 16, "Commercial"],
   [17, 20, "Submission"],
   [21, 30, "Qualification"],
-  [31, 44, "Contract conditions"],
+  [31, 46, "Contract conditions"],
 ] as const;
 
 const FILTER_KEYS = ["period", "basis", "q", "client", "emd", "owner", "portal", "group", "card", "line"] as const;
@@ -1195,7 +1195,7 @@ function TenderSummary({ tender, names, tz, now }: { tender: Row; names: Map<str
           <div key={title} className="field-section">
             <h4>{title}</h4>
             <dl>
-              {TENDER_FIELDS.filter((field) => field.no >= from && field.no <= to).map((field) => {
+              {TENDER_FIELDS.filter((field) => field.no >= from && field.no <= to && (title === "Category" || field.key !== "tender_category")).map((field) => {
                 const value = fieldText(field.key);
                 return (
                   <div key={field.key} className={value ? "" : "empty-field"}>

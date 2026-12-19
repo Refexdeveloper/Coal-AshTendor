@@ -127,6 +127,7 @@ export const TENDER_FIELDS: FieldDef[] = [
   { no: 42, key: "penalty_recovery", label: "Penalty recovery", type: "long" },
   { no: 43, key: "quantity_deviation", label: "Quantity deviation", type: "text" },
   { no: 44, key: "defect_liability", label: "Defect liability", type: "text" },
+  { no: 46, key: "split_awardees", label: "Split / No. of Awardees", type: "text", synonyms: ["Split", "No. of Awardees", "Number of awardees", "Split / No of Awardees"] },
 ];
 
 export const FIELD_BY_KEY = Object.fromEntries(TENDER_FIELDS.map((field) => [field.key, field]));

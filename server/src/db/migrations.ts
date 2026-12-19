@@ -401,4 +401,11 @@ export async function migrate() {
      FROM \`Tender\` t
      WHERE NOT EXISTS (SELECT 1 FROM \`TenderField\` f WHERE f.\`tenderId\` = t.\`id\` AND f.\`fieldKey\` = 'tender_category')`,
   ).catch(() => undefined);
+  // Field 46 arrived after tenders already had their rows. Add Split / No. of Awardees where it is missing.
+  await run(
+    `INSERT INTO \`TenderField\` (\`id\`, \`tenderId\`, \`fieldNo\`, \`fieldKey\`, \`label\`, \`extractedValue\`, \`correctedValue\`, \`sourceDocumentId\`, \`sourcePage\`, \`validationStatus\`, \`conflictNote\`, \`correctedById\`, \`critical\`)
+     SELECT REPLACE(UUID(), '-', ''), t.\`id\`, 46, 'split_awardees', 'Split / No. of Awardees', '', '', '', '', 'MISSING', '', '', 0
+     FROM \`Tender\` t
+     WHERE NOT EXISTS (SELECT 1 FROM \`TenderField\` f WHERE f.\`tenderId\` = t.\`id\` AND f.\`fieldKey\` = 'split_awardees')`,
+  ).catch(() => undefined);
 }

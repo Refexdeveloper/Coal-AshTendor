@@ -21,7 +21,7 @@ const GROUPS = [
   [11, 16, "Commercial"],
   [17, 20, "Submission"],
   [21, 30, "Qualification"],
-  [31, 44, "Contract conditions"],
+  [31, 46, "Contract conditions"],
 ] as const;
 
 const ATTENTION = ["MISSING", "LOW_CONFIDENCE", "CONFLICT"];
@@ -125,7 +125,7 @@ export function FieldEditor({
         </div>
       </section>
       {GROUPS.map(([from, to, title]) => {
-        const group = fields.filter((field) => (field.no >= from && field.no <= to) || (title === "Identity" && field.key === "tender_category"));
+        const group = fields.filter((field) => (field.key !== "tender_category" && field.no >= from && field.no <= to) || (title === "Identity" && field.key === "tender_category"));
         if (title === "Identity") group.sort((a, b) => (a.key === "tender_category" ? -1 : b.key === "tender_category" ? 1 : a.no - b.no));
         return (
         <section key={title} className="panel" hidden={!group.length}>
