@@ -1310,7 +1310,7 @@ export async function completeCosting(
   }
   // The draft can be handed on with its assumptions alone; sales input and final costing need their sheet.
   if (!input.file && task.stage !== "DRAFT_COSTING") throw new WorkflowError("Attach the costing sheet before completing this task.");
-  if (input.file && !allowedUpload(input.file.name, input.file.type)) throw new WorkflowError("The costing sheet must be an Excel file, a PDF, a text file, or an image.");
+  if (input.file && input.file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError("The costing sheet is larger than 20 MB.");
   const amount = parseInr(input.amount);
   if (task.stage === "FINAL_COSTING" && amount == null) throw new WorkflowError("Enter the final costing amount as a number, without crore or lakh wording.");
   const sheet = input.file;
@@ -2328,6 +2328,7 @@ export async function adminCorrectStep(
     submitted: boolean;
     decision: string;
     salesOwnerId: string;
+    bgRequest: Record<string, string>;
   },
 ) {
   if (actor.role !== "ADMIN") throw new WorkflowError("Only an administrator can change a finished step.");
@@ -2373,6 +2374,27 @@ export async function adminCorrectStep(
     if (!row || row.tenderId !== tenderId) throw new WorkflowError("Decision not found.");
     await db.approvalRecord.update({ where: { id: row.id }, data: { comments: input.comments.trim() } });
     await audit(db, { tenderId, actor, action: "Corrected step", entity: "Approval", detail: row.stage });
+    return;
+  }
+  if (input.kind === "requirement") {
+    const instrument = input.instrumentType.trim() || tender.emd?.instrumentType || tender.emdType || "UNCLEAR";
+    const notes = input.notes.trim();
+    let previous: Record<string, string> = {};
+    try {
+      previous = tender.emd?.bgRequest ? (JSON.parse(tender.emd.bgRequest) as Record<string, string>) : {};
+    } catch {
+      previous = {};
+    }
+    const bg = Object.fromEntries(BG_REQUEST_KEYS.map((key) => [key, (key in input.bgRequest ? input.bgRequest[key] : previous[key] ?? "").trim()]));
+    await db.emdRecord.upsert({
+      where: { tenderId },
+      create: { tenderId, instrumentType: instrument, notes, bgRequest: JSON.stringify(bg), preparationStatus: tender.emd?.preparationStatus || "NOT_STARTED" },
+      update: { instrumentType: instrument, notes, bgRequest: JSON.stringify(bg) },
+    });
+    await db.tender.update({ where: { id: tenderId }, data: { emdType: instrument } });
+    const task = await db.workflowTask.findFirst({ where: { tenderId, stage: "EMD_CLARIFICATION" }, orderBy: { createdAt: "desc" } });
+    if (task) await db.workflowTask.update({ where: { id: task.id }, data: { comments: notes, ...(instrument !== "UNCLEAR" ? { decision: instrument } : {}) } });
+    await audit(db, { tenderId, actor, action: "Corrected step", entity: "EmdRecord", detail: "Requirement check" });
     return;
   }
   if (input.kind === "emd") {
@@ -2481,7 +2503,7 @@ export async function recordBid(
   }
   let evidenceId = tender.bid?.evidenceDocumentId || "";
   if (input.file) {
-    if (!allowedUpload(input.file.name, input.file.type)) throw new WorkflowError("Evidence must be a PDF, an Excel file, a text file, or an image.");
+    if (input.file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError("Evidence is larger than 20 MB.");
     const storedPath = await storeFile(tenderId, input.file.name, input.file.buffer);
     const document = await db.tenderDocument.create({
       data: {
@@ -2617,13 +2639,18 @@ export async function addDocuments(
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
   if (!tender) throw new WorkflowError("Tender not found.");
   const salesOwner = actor.role === "SALES" && tender.salesOwnerId === actor.id;
-  if (!canEdit(actor) && actor.id !== tender.createdById && !salesOwner) throw new WorkflowError("You cannot add documents to this tender.");
+  const owned = await db.workflowTask.findMany({ where: { tenderId }, select: { assigneeIds: true, status: true, dueAt: true } });
+  const stepOwner = owned.some((task) => {
+    if (!parseIds(task.assigneeIds).includes(actor.id)) return false;
+    if (tender.lateBidAllowed) return true;
+    return task.status === "OVERDUE" || Boolean(task.dueAt && new Date(task.dueAt).getTime() < Date.now() && OPEN_TASK.includes(task.status));
+  });
+  if (!canEdit(actor) && actor.id !== tender.createdById && !salesOwner && !stepOwner) throw new WorkflowError("You cannot add documents to this tender.");
   if (salesOwner && docType !== "COSTING_SALES" && docType !== "SUPPORTING") {
     throw new WorkflowError("Sales Team can only upload a sales costing sheet or supporting file.");
   }
   for (const file of files) {
     if (file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError(`${file.name} is larger than 20 MB.`);
-    if (!allowedUpload(file.name, file.type)) throw new WorkflowError(`${file.name} must be a PDF, an Excel file, a text file, or an image.`);
     const hash = sha256(file.buffer);
     const same = await db.tenderDocument.findFirst({ where: { tenderId, sha256: hash } });
     if (same) throw new WorkflowError(`${file.name} is already stored on this tender.`);
@@ -2888,20 +2915,9 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
       create: { tenderId, submitterId: tender.submitterId || "", status: "NOT_YET_SUBMITTED" },
       update: { status: "NOT_YET_SUBMITTED" },
     });
-    // Bring back steps paused when the deadline was marked missed (not older send-backs).
+    // Bring back every step that was closed when the deadline was marked missed, so each owner can continue and upload.
     const paused = await tx.workflowTask.findMany({ where: { tenderId, status: "CANCELLED" } });
-    const reopenIds = paused
-      .filter((task: { id: string; stage: string; comments: string; updatedAt: Date }) => {
-        if (/deadline missed/i.test(task.comments || "")) return true;
-        // Always restore Relevance / validation when they were cancelled for the miss.
-        if (["RELEVANCE", "DATA_VALIDATION"].includes(task.stage) && tender.relevanceStatus !== "APPROVED" && tender.relevanceStatus !== "REJECTED") {
-          return true;
-        }
-        if (!closedAt) return false;
-        const at = new Date(task.updatedAt).getTime();
-        return at >= closedAt.getTime() - 30 * 60 * 1000 && at <= closedAt.getTime() + 30 * 60 * 1000;
-      })
-      .map((task: { id: string }) => task.id);
+    const reopenIds = paused.map((task: { id: string }) => task.id);
     if (reopenIds.length) {
       await tx.workflowTask.updateMany({
         where: { id: { in: reopenIds } },
@@ -2922,7 +2938,102 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
     if (openRelevance.length) await notifyTasks(tenderId, openRelevance, calendar);
   }
   if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
+  await ensureStepAfterParticipation(tenderId);
   return { choice, reopened: true };
+}
+
+/** After Participated, keep one open step so its owner can upload even if the miss left no open task. */
+async function ensureStepAfterParticipation(tenderId: string) {
+  const open = await db.workflowTask.findFirst({ where: { tenderId, status: { in: [...WORKABLE] } } });
+  if (open) return;
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) return;
+  const stage =
+    tender.relevanceStatus === "APPROVED"
+      ? tender.costingStatus === "APPROVED"
+        ? ["COMPLETED", "SUBMITTED_EVIDENCE"].includes(tender.emdStatus)
+          ? "BID_SUBMISSION"
+          : "EMD_CLARIFICATION"
+        : tender.costingStatus === "SALES_PENDING" || tender.costingStatus === "SALES_COMPLETED"
+          ? "SALES_INPUT"
+          : tender.costingStatus === "FINAL_IN_PROGRESS" || tender.costingStatus === "RETURNED"
+            ? "FINAL_COSTING"
+            : tender.costingStatus === "PENDING_DEPT"
+              ? "DEPT_APPROVAL"
+              : "DRAFT_COSTING"
+      : tender.relevanceStatus === "PENDING"
+        ? "RELEVANCE"
+        : "DATA_VALIDATION";
+  const role =
+    stage === "RELEVANCE" ? "REVIEWER" : stage === "DRAFT_COSTING" || stage === "FINAL_COSTING" ? "COSTING" : stage === "SALES_INPUT" ? "SALES" : stage === "DEPT_APPROVAL" ? "DEPT_HEAD" : stage === "BID_SUBMISSION" ? "BID_SUBMITTER" : stage.startsWith("EMD") ? "ACCOUNTS" : "COORDINATOR";
+  const previous = await db.workflowTask.findFirst({ where: { tenderId, stage }, orderBy: { createdAt: "desc" } });
+  const remembered = previous ? parseIds(previous.assigneeIds) : [];
+  const owners = remembered.length ? remembered : await ownersFor(stage, tender, role);
+  if (!owners.length) return;
+  const calendar = await getCalendar();
+  const plan = await plannedDue(stage, calendar);
+  await createTask(db, {
+    tenderId,
+    branch: stage.startsWith("EMD") ? "EMD" : stage === "BID_SUBMISSION" ? "BID" : "MAIN",
+    stage,
+    title: STAGE_NAME[stage] ?? stage,
+    assigneeIds: owners,
+    ...plan,
+  });
+}
+
+const STEP_DOC: Record<string, string> = {
+  DRAFT_COSTING: "COSTING_DRAFT",
+  SALES_INPUT: "COSTING_SALES",
+  FINAL_COSTING: "COSTING_FINAL",
+  BID_SUBMISSION: "SUBMISSION_EVIDENCE",
+};
+
+/** After Participated, the owner of a step can upload that step's file even if the step was already finished. */
+export async function uploadStepDocument(actor: Actor, tenderId: string, taskId: string, files: { name: string; type: string; buffer: Buffer }[]) {
+  if (!files.length) throw new WorkflowError("Choose a file to upload.");
+  const tender = await db.tender.findUnique({ where: { id: tenderId } });
+  if (!tender) throw new WorkflowError("Tender not found.");
+  const task = await db.workflowTask.findUnique({ where: { id: taskId } });
+  if (!task || task.tenderId !== tenderId) throw new WorkflowError("Step not found.");
+  const overdue = task.status === "OVERDUE" || Boolean(task.dueAt && new Date(task.dueAt).getTime() < Date.now() && OPEN_TASK.includes(task.status));
+  if (!tender.lateBidAllowed && !overdue) throw new WorkflowError("Upload on this step is open after Participated, or while the step is overdue.");
+  if (actor.role !== "ADMIN" && !parseIds(task.assigneeIds).includes(actor.id)) {
+    throw new WorkflowError("Only the owner of this step can upload here.");
+  }
+  const docType = STEP_DOC[task.stage] ?? (task.stage.startsWith("EMD") ? "EMD_DOCUMENT" : "SUPPORTING");
+  let lastId = "";
+  for (const file of files) {
+    if (!file.buffer.length) continue;
+    if (file.buffer.length > 20 * 1024 * 1024) throw new WorkflowError(`${file.name} is larger than 20 MB.`);
+    const storedPath = await storeFile(tenderId, file.name, file.buffer);
+    const document = await db.tenderDocument.create({
+      data: {
+        tenderId,
+        fileName: file.name,
+        storedPath,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.buffer.length,
+        sha256: sha256(file.buffer),
+        docType,
+        uploadedById: actor.id,
+      },
+    });
+    lastId = document.id;
+  }
+  if (!lastId) throw new WorkflowError("Choose a file to upload.");
+  if (task.stage === "DRAFT_COSTING" || task.stage === "SALES_INPUT" || task.stage === "FINAL_COSTING") {
+    const record = await db.costingRecord.findFirst({ where: { tenderId, stage: task.stage }, orderBy: { version: "desc" } });
+    if (record && !record.documentId) await db.costingRecord.update({ where: { id: record.id }, data: { documentId: lastId } });
+  }
+  if (task.stage.startsWith("EMD")) {
+    const emd = await db.emdRecord.findUnique({ where: { tenderId } });
+    if (emd && !emd.documentId) await db.emdRecord.update({ where: { tenderId }, data: { documentId: lastId } });
+  }
+  if (task.stage === "BID_SUBMISSION") {
+    await db.bidSubmission.updateMany({ where: { tenderId }, data: { evidenceDocumentId: lastId } });
+  }
+  await audit(db, { tenderId, actor, action: "Uploaded step document", entity: "TenderDocument", detail: `${task.title}` });
 }
 
 let lastAutomation = 0;

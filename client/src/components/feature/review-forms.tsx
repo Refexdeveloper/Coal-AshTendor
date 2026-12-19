@@ -397,7 +397,8 @@ export function BidWizard({ taskId, tenderId, ctx, canAuthorize }: { taskId: str
         <FilePick
           name="file"
           label={status === "BID_SUBMITTED_EVIDENCE_RECORDED" ? "Portal acknowledgement (required)" : "Portal acknowledgement (optional)"}
-          hint="Screenshot or PDF of the portal receipt"
+          hint="Any file of the portal receipt"
+          accept=""
           onPicked={(names) => setFileName(names[0] ?? "")}
         />
         <label className="wide">

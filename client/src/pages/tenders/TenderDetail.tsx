@@ -33,6 +33,7 @@ import {
   APPROVAL,
   BID,
   CLOSED_OVERALL,
+  OPEN_TASK,
   WORKABLE,
   COSTING,
   DECISION,
@@ -55,6 +56,7 @@ import { Countdown } from "@client/components/feature/countdown";
 import { StageTrack, type GemProgress, type StagePlan } from "@client/components/feature/stage-track";
 import { GemResults } from "@client/components/feature/gem-results";
 import type { TaskContext } from "@client/components/feature/task-kit";
+import { FilePick } from "@client/components/feature/task-kit";
 import { AdminSendBack, DeadlineMissPanel, ManagePanel, TaskCards, UploadForm } from "@client/components/feature/workbench";
 import { ExecutiveBrief, StageHistory } from "@client/pages/tenders/ExecutiveTender";
 
@@ -246,7 +248,21 @@ function StepSave({ tenderId, kind, recordId, children }: { tenderId: string; ki
   );
 }
 
-function BoundCosting({ tenderId, recordId, amount, assumptions }: { tenderId: string; recordId: string; amount: number | null; assumptions: string }) {
+function BoundCosting({
+  tenderId,
+  recordId,
+  amount,
+  assumptions,
+  documentId,
+  documentName,
+}: {
+  tenderId: string;
+  recordId: string;
+  amount: number | null;
+  assumptions: string;
+  documentId?: string;
+  documentName?: string;
+}) {
   return (
     <BoundForm className="stack">
       <input type="hidden" name="tenderId" value={tenderId} />
@@ -259,6 +275,16 @@ function BoundCosting({ tenderId, recordId, amount, assumptions }: { tenderId: s
         Notes
         <textarea name="notes" rows={2} defaultValue={assumptions} />
       </label>
+      {documentId ? (
+        <p>
+          Uploaded document{" "}
+          <a href={documentUrl(documentId)} target="_blank" rel="noreferrer">
+            {documentName || "Open sheet"}
+          </a>
+        </p>
+      ) : (
+        <p className="muted">No document uploaded.</p>
+      )}
       <Submit name="intent" value="edit-costing">
         Save this value
       </Submit>
@@ -340,9 +366,12 @@ export default function TenderPage() {
   const notice = tender.documents.find((document) => document.docType === "NOTICE");
   // Where the tender was found (newer imports keep it on the tender; older website imports take it from the listing).
   const sourceLink = tender.sourceUrl || data.siteTender?.url || "";
-  const canAddDocs = EDITOR_ROLES.includes(actor.role) || actor.id === tender.createdById;
-  const bidSubmitted = ["BID_SUBMITTED_EVIDENCE_PENDING", "BID_SUBMITTED_EVIDENCE_RECORDED"].includes(tender.bidStatus);
   const assigned = (ids: string) => JSON.parse(ids) as string[];
+  const stepOwner = tender.tasks.some((task) => assigned(task.assigneeIds).includes(actor.id));
+  const stepOverdue = (task: WorkflowTask) => task.status === "OVERDUE" || Boolean(task.dueAt && task.dueAt < now && OPEN_TASK.includes(task.status));
+  const overdueOwner = tender.tasks.some((task) => assigned(task.assigneeIds).includes(actor.id) && stepOverdue(task));
+  const canAddDocs = EDITOR_ROLES.includes(actor.role) || actor.id === tender.createdById || Boolean((tender.lateBidAllowed && stepOwner) || overdueOwner);
+  const bidSubmitted = ["BID_SUBMITTED_EVIDENCE_PENDING", "BID_SUBMITTED_EVIDENCE_RECORDED"].includes(tender.bidStatus);
   const openTasks = tender.tasks
     .filter((task) => WORKABLE.includes(task.status))
     .map((task) => ({
@@ -680,6 +709,37 @@ export default function TenderPage() {
               ctx={ctx}
               emd={emdDraft}
             />
+            {tender.lateBidAllowed || tender.tasks.some(stepOverdue) ? (
+              <section className="panel stack">
+                <header className="panel-head">
+                  <div>
+                    <h2>Step uploads</h2>
+                    <p className="muted">Each step owner can upload that step’s document. Overdue steps can upload any file.</p>
+                  </div>
+                </header>
+                {(tender.lateBidAllowed ? tender.tasks : tender.tasks.filter(stepOverdue)).map((task) => {
+                  const owner = assigned(task.assigneeIds).includes(actor.id) || actor.role === "ADMIN";
+                  return (
+                    <div key={task.id}>
+                      <h3>{STAGE[task.stage] ?? task.title}</h3>
+                      <p className="muted">{names.get(assigned(task.assigneeIds)[0] ?? "") || "Owner"} · {TASK[task.status]?.label ?? task.status}</p>
+                      {owner ? (
+                        <BoundForm className="stack">
+                          <input type="hidden" name="tenderId" value={tender.id} />
+                          <input type="hidden" name="taskId" value={task.id} />
+                          <FilePick name="files" label="Upload for this step" hint="Any file for this step, up to 20 MB." multiple accept="" />
+                          <Submit name="intent" value="step-upload">
+                            Upload
+                          </Submit>
+                        </BoundForm>
+                      ) : (
+                        <p className="muted">Waiting on the step owner to upload.</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </section>
+            ) : null}
             {MANAGER_ROLES.includes(actor.role) ? (
               <ManagePanel
                 tenderId={tender.id}
@@ -747,12 +807,92 @@ export default function TenderPage() {
                     </label>
                   </StepSave>
                 ))}
-                {tender.costings.map((record) => (
-                  <div key={record.id}>
-                    <h3>{STAGE[record.stage] ?? record.stage} · v{record.version}</h3>
-                    <BoundCosting tenderId={tender.id} recordId={record.id} amount={record.amount} assumptions={record.assumptions} />
-                  </div>
-                ))}
+                {tender.costings.map((record) => {
+                  const sheet = tender.documents.find((document) => document.id === record.documentId);
+                  return (
+                    <div key={record.id}>
+                      <h3>{STAGE[record.stage] ?? record.stage} · v{record.version}</h3>
+                      <BoundCosting
+                        tenderId={tender.id}
+                        recordId={record.id}
+                        amount={record.amount}
+                        assumptions={record.assumptions}
+                        documentId={record.documentId}
+                        documentName={sheet?.fileName}
+                      />
+                    </div>
+                  );
+                })}
+                <StepSave tenderId={tender.id} kind="requirement">
+                  <h3>Requirement check</h3>
+                  <p className="muted">
+                    {(() => {
+                      const task = tender.tasks.find((item) => item.stage === "EMD_CLARIFICATION");
+                      return task ? `${TASK[task.status]?.label ?? task.status}${task.decision ? ` · ${task.decision}` : ""}` : "Not started";
+                    })()}
+                  </p>
+                  <label>
+                    Instrument
+                    <select name="instrumentType" defaultValue={tender.emd?.instrumentType || tender.emdType || "UNCLEAR"}>
+                      <option value="BG">Bank Guarantee</option>
+                      <option value="ISB">ISB / Surety Bond</option>
+                      <option value="DD">Demand Draft</option>
+                      <option value="ONLINE">NEFT/RTGS</option>
+                      <option value="EXEMPTION">Exemption</option>
+                      <option value="OTHER">Other</option>
+                      <option value="UNCLEAR">Not confirmed</option>
+                    </select>
+                  </label>
+                  <label>
+                    Why this type
+                    <textarea name="notes" rows={2} defaultValue={tender.tasks.find((item) => item.stage === "EMD_CLARIFICATION")?.comments || tender.emd?.notes || ""} />
+                  </label>
+                  {(() => {
+                    const request = parseBgRequest(tender.emd?.bgRequest);
+                    const fields: [string, string, string][] = [
+                      ["bg_letterDate", "Letter date", request?.letterDate || ""],
+                      ["bg_beneficiaryName", "Name of the beneficiary", request?.beneficiaryName || ""],
+                      ["bg_beneficiaryCin", "CIN number", request?.beneficiaryCin || ""],
+                      ["bg_beneficiaryAddress", "Address and description", request?.beneficiaryAddress || ""],
+                      ["bg_contractSummary", "Contract summary", request?.contractSummary || ""],
+                      ["bg_amount", "Amount of BG to be issued", request?.amount || ""],
+                      ["bg_marginPercent", "Margin % for the FD", request?.marginPercent || ""],
+                      ["bg_percent", "% of BG to be issued", request?.percent || ""],
+                      ["bg_expiryDate", "BG expiry date", request?.expiryDate || ""],
+                      ["bg_claimExpiryDate", "BG claim expiry date", request?.claimExpiryDate || ""],
+                      ["bg_bankName", "Bank name", request?.bankName || ""],
+                      ["bg_bankBranch", "Branch", request?.bankBranch || ""],
+                      ["bg_accountNumber", "Account number", request?.accountNumber || ""],
+                      ["bg_accountName", "Beneficiary name (as in bank)", request?.accountName || ""],
+                      ["bg_ifsc", "IFSC code", request?.ifsc || ""],
+                    ];
+                    return fields.map(([name, label, value]) => (
+                      <label key={name}>
+                        {label}
+                        {name === "bg_beneficiaryAddress" || name === "bg_contractSummary" ? (
+                          <textarea name={name} rows={2} defaultValue={value} />
+                        ) : (
+                          <input name={name} type={name.endsWith("Date") ? "date" : "text"} defaultValue={value} />
+                        )}
+                      </label>
+                    ));
+                  })()}
+                  {(() => {
+                    const docs = tender.documents.filter((document) => document.docType === "EMD_DOCUMENT" || document.docType === "EMD_EVIDENCE" || document.id === tender.emd?.documentId);
+                    if (!docs.length) return <p className="muted">No EMD document uploaded.</p>;
+                    return (
+                      <ul>
+                        {docs.map((document) => (
+                          <li key={document.id}>
+                            <a href={documentUrl(document.id)} target="_blank" rel="noreferrer">
+                              {document.fileName}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  })()}
+                </StepSave>
                 <StepSave tenderId={tender.id} kind="emd">
                   <h3>EMD</h3>
                   <label>
@@ -1009,7 +1149,7 @@ export default function TenderPage() {
             <OcrResults documents={tender.documents} tenderId={tender.id} canRun={canAddDocs} reload={() => void reload()} />
           </div>
           <aside>
-            {EDITOR_ROLES.includes(actor.role) || actor.id === tender.createdById ? (
+            {canAddDocs && !(salesLogin && tender.salesOwnerId === actor.id) ? (
               <section className="panel">
                 <UploadForm tenderId={tender.id} />
               </section>
@@ -1047,7 +1187,14 @@ export default function TenderPage() {
                   </small>
                   <p>{record.assumptions}</p>
                   {actor.role === "ADMIN" ? (
-                    <BoundCosting tenderId={tender.id} recordId={record.id} amount={record.amount} assumptions={record.assumptions} />
+                    <BoundCosting
+                      tenderId={tender.id}
+                      recordId={record.id}
+                      amount={record.amount}
+                      assumptions={record.assumptions}
+                      documentId={record.documentId}
+                      documentName={tender.documents.find((document) => document.id === record.documentId)?.fileName}
+                    />
                   ) : null}
                 </li>
               ))}

@@ -32,6 +32,8 @@ export type Tender = {
   duplicateWarning: string;
   relevanceOverdue: boolean;
   deadlineMissed: boolean;
+  /** Set when the team marked Participated after a missed deadline, so step owners can still upload. */
+  lateBidAllowed?: boolean;
   closureReason: string;
   outcome: string;
   outcomeNotes: string;

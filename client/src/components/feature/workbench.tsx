@@ -118,7 +118,7 @@ export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
       const intent = String(formData.get("intent") || "");
       fxToast(
         intent === "deadline-participated"
-          ? "Participated — steps reopened. Continue the workflow and upload bid evidence."
+          ? "Participated — steps reopened. Each owner can upload on their step."
           : "Not participated — this tender’s steps are closed.",
       );
       window.setTimeout(() => window.location.reload(), 400);
@@ -150,7 +150,7 @@ export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
             </Submit>
           </div>
           <p className="muted wide">
-            <b>Participated</b> opens the tender again so remaining steps run and you can upload bid evidence.{" "}
+            <b>Participated</b> opens the tender again so each step owner can continue and upload on their step.{" "}
             <b>Not participated</b> closes every open step for this tender.
           </p>
         </form>
@@ -471,7 +471,8 @@ function TaskForm({
         <FilePick
           name="file"
           label={task.stage === "DRAFT_COSTING" ? "Costing sheet (optional)" : "Costing sheet (required to complete)"}
-          hint="Excel, PDF, a scan or a text file. An Excel file is stored, and only the Group CEO can open it."
+          hint="Any file for this step. An Excel file is stored, and the Group CEO and an administrator can open it."
+          accept=""
         />
         <div className="actions wide">
           <Submit name="intent" value="cost-complete">
@@ -781,7 +782,7 @@ export function UploadForm({ tenderId, salesSheet = false }: { tenderId: string;
           </select>
         </label>
       )}
-      <FilePick name="files" label="Choose files" multiple required />
+      <FilePick name="files" label="Choose files" hint="Any file, up to 20 MB." multiple required accept="" />
       <Submit name="intent" value="add-docs" variant="ghost">
         Upload
       </Submit>

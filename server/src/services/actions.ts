@@ -222,6 +222,7 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
         submitted: formData.get("submittedToAuthority") === "yes",
         decision: String(formData.get("decision") || ""),
         salesOwnerId: String(formData.get("salesOwnerId") || ""),
+        bgRequest: Object.fromEntries(domain.BG_REQUEST_KEYS.map((key) => [key, String(formData.get(`bg_${key}`) || "")])),
       });
     }
     else if (intent === "close") await domain.closeBusiness(actor, tenderId, notes);
@@ -229,7 +230,7 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
       const result = await domain.resolveDeadlineMiss(actor, tenderId, intent === "deadline-participated" ? "participated" : "not-participated", notes);
       return {
         ok: result.reopened
-          ? "Marked as participated. Steps are open again — continue the workflow and upload bid evidence."
+          ? "Marked as participated. Steps are open again — each owner can upload on their step."
           : "Marked as not participated. All steps for this tender are closed.",
       };
     } else if (intent === "outcome") {
@@ -239,6 +240,7 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
       }
       await domain.recordOutcome(actor, tenderId, outcome, notes);
     } else if (intent === "add-docs") await domain.addDocuments(actor, tenderId, await filesFrom(formData, "files"), String(formData.get("docType") || "SUPPORTING"));
+    else if (intent === "step-upload") await domain.uploadStepDocument(actor, tenderId, taskId, await filesFrom(formData, "files"));
     else if (intent === "remove-doc") await domain.removeDocument(actor, tenderId, String(formData.get("documentId") || ""));
     else throw new WorkflowError("Unknown action.");
     return { ok: "Saved." };

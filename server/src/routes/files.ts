@@ -20,7 +20,7 @@ export const files = Router();
 /** Stored tender documents, for signed-in users. */
 files.get("/documents/:id", requireActor, async (req, res) => {
   const document = await db.tenderDocument.findUnique({ where: { id: req.params.id as string } });
-  if (!document || (isSpreadsheet(document.fileName, document.mimeType) && req.actor!.role !== "GROUP_CEO")) {
+  if (!document || (isSpreadsheet(document.fileName, document.mimeType) && req.actor!.role !== "GROUP_CEO" && req.actor!.role !== "ADMIN")) {
     res.status(404).send("Not found");
     return;
   }

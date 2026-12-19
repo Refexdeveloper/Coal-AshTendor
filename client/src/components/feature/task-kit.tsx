@@ -47,7 +47,8 @@ const SUCCESS: Record<string, { message: string; celebrate?: boolean }> = {
   "bg-request": { message: "BG letter details saved. Open the letter to print or download it." },
   "emd-clarify": { message: "Letter details and documents saved. The EMD task was created." },
   bid: { message: "Bid submission recorded.", celebrate: true },
-  "deadline-participated": { message: "Participated — steps reopened. Continue the workflow and upload bid evidence.", celebrate: true },
+  "deadline-participated": { message: "Participated — steps reopened. Each owner can upload on their step.", celebrate: true },
+  "step-upload": { message: "Step document uploaded." },
   "deadline-not-participated": { message: "Not participated — this tender’s steps are closed." },
   exception: { message: "Exception closed." },
   "assign-submitter": { message: "Bid submitter assigned." },
@@ -135,7 +136,7 @@ export function FilePick({
         </span>
         <span className="filepick-copy">
           <strong>{files.length ? `${files.length} file${files.length === 1 ? "" : "s"} ready` : label}</strong>
-          <small>{files.length ? (multiple ? "Choose more, or remove one below" : "Remove it below, or choose a different file") : hint ?? "Click to choose, or drop a file here. Word, Excel, PDF, image or text. Excel files are visible only to the Group CEO."}</small>
+          <small>{files.length ? (multiple ? "Choose more, or remove one below" : "Remove it below, or choose a different file") : hint ?? (accept ? "Click to choose, or drop a file here. Word, Excel, PDF, image or text. Excel files are visible only to the Group CEO." : "Click to choose, or drop a file here. Any file, up to 20 MB.")}</small>
         </span>
         <input
           ref={inputRef}
