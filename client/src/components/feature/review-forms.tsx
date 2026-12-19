@@ -164,7 +164,7 @@ export function DeptReview({ taskId, tenderId, ctx }: { taskId: string; tenderId
           <h3>Costing summary</h3>
           {final?.documentId ? (
             <a className="btn ghost" href={documentUrl(final.documentId)} target="_blank" rel="noreferrer">
-              Open final costing sheet ↗
+              {final.fileName || "Open final costing sheet"} ↗
             </a>
           ) : null}
         </header>
@@ -206,7 +206,7 @@ export function DeptReview({ taskId, tenderId, ctx }: { taskId: string; tenderId
                   <>
                     {" · "}
                     <a href={documentUrl(record.documentId)} target="_blank" rel="noreferrer">
-                      sheet
+                      {record.fileName || "Open file"}
                     </a>
                   </>
                 ) : null}

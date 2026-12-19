@@ -690,9 +690,13 @@ views.get("/tenders/:id", async (req, res) => {
     return;
   }
   const ceo = actor.role === "GROUP_CEO";
-  // Costing sheets are spreadsheets. The Group CEO and an administrator can open them; other roles cannot.
+  // Costing sheets are spreadsheets. The Group CEO, an administrator, and the Department Head can open them; other roles cannot.
   if (!ceo && actor.role !== "ADMIN") {
-    const hidden = new Set(tender.documents.filter((doc) => isSpreadsheet(doc.fileName, doc.mimeType)).map((doc) => doc.id));
+    const hidden = new Set(
+      tender.documents
+        .filter((doc) => isSpreadsheet(doc.fileName, doc.mimeType) && !(actor.role === "DEPT_HEAD" && String(doc.docType).startsWith("COSTING")))
+        .map((doc) => doc.id),
+    );
     tender.documents = tender.documents.filter((doc) => !hidden.has(doc.id));
     tender.costings = tender.costings.map((row) => (hidden.has(row.documentId) ? { ...row, documentId: "" } : row));
     if (tender.emd && hidden.has(tender.emd.documentId)) tender.emd = { ...tender.emd, documentId: "" };

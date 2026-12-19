@@ -276,6 +276,9 @@ function ownerStepFiles(task: WorkflowTask, tender: TenderDetail, users: PublicU
   if (task.completedById) owners.add(task.completedById);
   const costing = tender.costings.filter((record) => record.stage === task.stage).sort((a, b) => b.version - a.version)[0];
   if (costing?.createdById) owners.add(costing.createdById);
+  if (task.stage === "DEPT_APPROVAL") {
+    return tender.documents.filter((document) => String(document.docType).startsWith("COSTING") && !admins.has(document.uploadedById));
+  }
   const types = STEP_FILE_TYPES[task.stage] ?? (task.stage.startsWith("EMD") ? ["EMD_DOCUMENT", "EMD_EVIDENCE"] : ["SUPPORTING"]);
   const attached = new Set<string>();
   if (costing?.documentId) attached.add(costing.documentId);
@@ -545,15 +548,20 @@ export default function TenderPage() {
       .filter((document) => document.docType === "EMD_DOCUMENT" || document.docType === "EMD_EVIDENCE")
       .map((document) => ({ id: document.id, name: document.fileName })),
     attention,
-    costings: tender.costings.map((record) => ({
-      stage: record.stage,
-      label: STAGE[record.stage] ?? record.stage,
-      amountText: record.amount != null ? inr(record.amount) : "",
-      assumptions: record.assumptions,
-      documentId: record.documentId,
-      by: names.get(record.createdById) ?? "Unknown",
-      when: formatWhen(record.createdAt, tz),
-    })),
+    costings: tender.costings.map((record) => {
+      const type = record.stage === "DRAFT_COSTING" ? "COSTING_DRAFT" : record.stage === "SALES_INPUT" ? "COSTING_SALES" : record.stage === "FINAL_COSTING" ? "COSTING_FINAL" : "";
+      const linked = tender.documents.find((document) => document.id === record.documentId) ?? tender.documents.find((document) => document.docType === type);
+      return {
+        stage: record.stage,
+        label: STAGE[record.stage] ?? record.stage,
+        amountText: record.amount != null ? inr(record.amount) : "",
+        assumptions: record.assumptions,
+        documentId: linked?.id ?? "",
+        fileName: linked?.fileName ?? "",
+        by: names.get(record.createdById) ?? "Unknown",
+        when: formatWhen(record.createdAt, tz),
+      };
+    }),
   };
   const emdDraft = tender.emd
     ? {

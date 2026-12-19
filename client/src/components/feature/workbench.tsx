@@ -471,7 +471,7 @@ function TaskForm({
         <FilePick
           name="file"
           label={task.stage === "DRAFT_COSTING" ? "Costing sheet (optional)" : "Costing sheet (required to complete)"}
-          hint="Any file for this step. An Excel file is stored, and the Group CEO and an administrator can open it."
+          hint="Any file for this step. An Excel file is stored, and the Department Head, the Group CEO, and an administrator can open it."
           accept=""
         />
         <div className="actions wide">

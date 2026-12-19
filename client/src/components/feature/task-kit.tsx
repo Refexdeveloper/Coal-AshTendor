@@ -27,7 +27,7 @@ export type TaskContext = {
   emdEvidenceId: string | null;
   emdDocuments: { id: string; name: string }[];
   attention: number;
-  costings: { stage: string; label: string; amountText: string; assumptions: string; documentId: string; by: string; when: string }[];
+  costings: { stage: string; label: string; amountText: string; assumptions: string; documentId: string; fileName: string; by: string; when: string }[];
 };
 
 const SUCCESS: Record<string, { message: string; celebrate?: boolean }> = {
