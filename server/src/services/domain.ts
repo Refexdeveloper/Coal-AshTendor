@@ -2215,7 +2215,7 @@ export async function evaluateReadiness(tenderId: string) {
   }
 }
 
-const COAL_TYPES = new Set(["coal transportation", "coal supply", "ob removal", "crushing", "loading", "rail", "rcr", "rcr coal", "coal"]);
+const COAL_TYPES = new Set(["coal transportation", "coal supply", "ob removal", "crushing", "loading", "rail", "rcr", "rcr coal", "rsr", "coal"]);
 const ASH_TYPES = new Set(["dstn", "lla", "rc", "sale", "o&m", "rcr ash", "sale of ash"]);
 
 /** Ash or Coal from the saved tender type, otherwise from the project name, work description and scope. */

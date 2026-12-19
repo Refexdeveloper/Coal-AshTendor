@@ -104,8 +104,8 @@ const LINE_FAMILIES: { key: "ash" | "coal"; label: string; lines: { key: string;
       { key: "crushing", label: "Crushing", full: "Coal crushing" },
       { key: "loading", label: "Loading", full: "Coal loading & handling" },
       { key: "rail", label: "Rail", full: "Rail" },
-      { key: "rcr", label: "RCR", full: "Rail come road" },
       { key: "rcr-coal", label: "RCR Coal", full: "Rail come road — coal" },
+      { key: "rsr", label: "RSR", full: "Rail-Sea-Rail" },
     ],
   },
 ];
@@ -126,6 +126,7 @@ const CATEGORY_KEY: Record<string, string> = {
   Loading: "loading",
   "Coal Loading": "loading",
   Coal: "coal-transport",
+  RCR: "rcr-coal",
 };
 
 /** The tender's own number from the notice: GeM ref, tender reference or tender ID, whichever was filled. */
@@ -152,9 +153,9 @@ function tenderLine(tender: { projectName: string; fields?: { fieldKey: string; 
   if (/\bsupply of coal\b|\bcoal supply\b|\bfuel management\b/i.test(text)) return "coal-supply";
   if (/\bsale of (fly |pond |bottom )?ash\b|\bash sale\b/i.test(text)) return "sale";
   if (/\bo\s*&\s*m\b|\bo\s+and\s+m\b|operation(?:s)? (?:and|&) maintenance|\bahp\b/i.test(text)) return "om";
+  if (/\brsr\b|rail[-\s]?sea[-\s]?rail/i.test(text)) return "rsr";
   if (/\brcr\b/i.test(text) && /\bash\b/i.test(text)) return "rcr-ash";
-  if (/\brcr\b/i.test(text) && /\bcoal\b/i.test(text)) return "rcr-coal";
-  if (/\brcr\b|\brail come road\b|\brsr\b/i.test(text)) return "rcr";
+  if (/\brcr\b|\brail come road\b/i.test(text)) return "rcr-coal";
   if (/\brail(?:way)?\b/i.test(text) && /\bcoal\b/i.test(text)) return "rail";
   if (/\boverburden\b|\bob removal\b|\bremoval of ob\b|\bob mining\b/i.test(text)) return "ob-removal";
   if (/\bcoal transport/i.test(text)) return "coal-transport";
