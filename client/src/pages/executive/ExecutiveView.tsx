@@ -129,14 +129,46 @@ const CATEGORY_KEY: Record<string, string> = {
   RCR: "rcr-coal",
 };
 
-/** The tender's own number from the notice: GeM ref, tender reference or tender ID, whichever was filled. */
-function tenderRef(tender: { fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[] }) {
-  for (const key of ["gem_ref", "tender_ref", "tender_id"]) {
-    const field = tender.fields?.find((item) => item.fieldKey === key);
-    const value = (field?.correctedValue || field?.extractedValue || "").trim();
-    if (value && value !== NOT_FOUND) return value;
-  }
-  return "";
+/** A portal page or host is a website link, not a tender number. */
+function isWebsiteLink(value: string) {
+  const text = value.trim();
+  if (!text) return false;
+  if (/^https?:\/\//i.test(text) || /^www\./i.test(text)) return true;
+  return /^(?:[a-z0-9-]+\.)+(?:com|in|org|net|gov)(?:\.[a-z]{2})?(?:[/:?#].*)?$/i.test(text);
+}
+
+function usableTenderNumber(value: string | undefined) {
+  const text = (value || "").trim();
+  if (!text || text === NOT_FOUND || isWebsiteLink(text)) return "";
+  return text;
+}
+
+function fieldNumber(tender: { fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[] }, key: string) {
+  const field = tender.fields?.find((item) => item.fieldKey === key);
+  return usableTenderNumber(field?.correctedValue || field?.extractedValue);
+}
+
+function numberFromTitle(title: string | undefined) {
+  const match = String(title || "").match(/\b(?:tender\s*(?:id|no\.?|number)|nit\s*(?:no\.?|number)?|rfp\s*no\.?)\s*[:\-]?\s*([A-Z0-9][A-Z0-9/._-]{3,})/i);
+  return usableTenderNumber(match?.[1]);
+}
+
+/** Card label: Tender ID first, then a real GeM/NIT number. Website links are skipped. */
+function tenderRef(tender: {
+  projectName?: string;
+  tenderRef?: string;
+  externalTenderId?: string;
+  fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[];
+}) {
+  return (
+    fieldNumber(tender, "tender_id") ||
+    usableTenderNumber(tender.externalTenderId) ||
+    fieldNumber(tender, "gem_ref") ||
+    fieldNumber(tender, "tender_ref") ||
+    usableTenderNumber(tender.tenderRef) ||
+    numberFromTitle(tender.projectName) ||
+    ""
+  );
 }
 
 function tenderLine(tender: { projectName: string; fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[] }) {
@@ -798,7 +830,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
                     <Link className="tc-main" to={`/tenders/${tender.id}`} title="Open the full tender record">
                       <span className="tc-top">
                         <span className="tc-no">{pageStart + index + 1}</span>
-                        <span className="tc-ref" title={`Tender reference · record ${tender.recordId}`}>
+                        <span className="tc-ref" title={`Tender ID · record ${tender.recordId}`}>
                           {tenderRef(tender) || tender.recordId}
                         </span>
                         {tender.source === "CRAWLER" ? (
