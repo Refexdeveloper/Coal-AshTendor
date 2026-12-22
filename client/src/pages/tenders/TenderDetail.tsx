@@ -1219,7 +1219,7 @@ export default function TenderPage() {
               tenderId={tender.id}
               fields={editorFields}
               locked={!fieldEditor}
-              validationTaskId={openTasks.find((task) => task.mine && task.stage === "DATA_VALIDATION")?.id ?? null}
+              validationTaskId={openTasks.find((task) => task.stage === "DATA_VALIDATION" && (task.mine || actor.role === "ADMIN"))?.id ?? null}
               justUploaded={query.new === "1"}
               onSaved={() => void reload()}
             />

@@ -14,6 +14,7 @@ import { FxLink } from "@client/components/feature/fx-link";
 import type { CardFx } from "@client/components/feature/fx";
 import { Icon, PlantArt } from "@client/pages/executive/ExecutiveView";
 import { inr, inrFull } from "@client/utils/money";
+import { downloadXlsx } from "@client/utils/xlsx";
 import { PeriodPicker, inPeriod, resolvePeriod } from "@client/components/feature/period-picker";
 
 type Data = { bonds: SuretyBond[]; docCounts: Record<string, number>; canImport: boolean; importedAt: Date | null };
@@ -61,6 +62,57 @@ export type Row = ReturnType<typeof enrich>;
 export const day = (date: Date | null) =>
   date ? new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" }).format(date) : "—";
 const sum = (rows: Row[], pick: (row: Row) => number | null) => rows.reduce((total, row) => total + (pick(row) ?? 0), 0);
+
+/** DD-MM-YYYY for Excel columns that match the ISB register sheet. */
+const excelDay = (date: Date | null | undefined) => {
+  if (!date) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("day")}-${pick("month")}-${pick("year")}`;
+};
+
+function exportIsbExcel(rows: Row[]) {
+  const header = [
+    "S No.",
+    "Type",
+    "Customer",
+    "Plant",
+    "Tender / award",
+    "Insurer",
+    "Broker",
+    "Bond Number",
+    "Issue Date",
+    "Expiry Dt.",
+    "Claim Dt.",
+    "Amount",
+    "Premium",
+    "Stamp duty",
+    "Used for",
+    "State",
+    "Status",
+  ];
+  const body = rows.map((row, index) => [
+    row.serialNo ?? index + 1,
+    typeLabel(row),
+    row.customer || "",
+    row.plant || "",
+    row.tenderRef || "",
+    row.insurer || "",
+    row.broker || "",
+    row.bondNumber || "",
+    excelDay(row.issueDate),
+    excelDay(row.expiry),
+    excelDay(row.claim),
+    row.amount ?? "",
+    row.premium ?? "",
+    row.stampDuty ?? "",
+    row.usedFor || "",
+    row.state || "",
+    HEALTH[row.health].label,
+  ]);
+  const stamp = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  downloadXlsx(`isb-bonds-${stamp}.xlsx`, [{ name: "ISB bonds", rows: [header, ...body], styles: ["h"], freezeHeader: true }]);
+}
 
 /** Filters that can be added to the bar with "+ Add filter". Each matches one bond field exactly. */
 const EXTRA_FILTERS: { key: string; label: string; pick: (row: Row) => string; show?: (value: string) => string }[] = [
@@ -279,14 +331,17 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
           <div className="dk-hero-tools">
             {toggle}
             {data.canImport ? (
-              <>
-                <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
-                  {addingBond ? "Close" : "Add ISB"}
-                </button>
-                <button type="button" className={`dk-btn${importing ? " is-on" : ""}`} onClick={() => setImporting((value) => !value)}>
-                  {importing ? "Close import" : "Import Excel"}
-                </button>
-              </>
+              <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
+                {addingBond ? "Close" : "Add ISB"}
+              </button>
+            ) : null}
+            <button type="button" className="dk-btn" disabled title="Download the bond list as Excel">
+              Export Excel
+            </button>
+            {data.canImport ? (
+              <button type="button" className={`dk-btn${importing ? " is-on" : ""}`} onClick={() => setImporting((value) => !value)}>
+                {importing ? "Close import" : "Import Excel"}
+              </button>
             ) : null}
           </div>
         </section>
@@ -333,10 +388,15 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
           {toggle}
           <PeriodPicker key={byExpiry ? "expiry" : "issued"} value={filter.period || "all"} onChange={(key) => setFilter("period", key)} earliest={earliest} compact align="right" future={byExpiry} />
           {data.canImport ? (
+            <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
+              {addingBond ? "Close" : "Add ISB"}
+            </button>
+          ) : null}
+          <button type="button" className="dk-btn" disabled={!listed.length} onClick={() => exportIsbExcel(listed)} title="Download the filtered list as Excel">
+            Export Excel
+          </button>
+          {data.canImport ? (
             <>
-              <button type="button" className={`dk-btn${addingBond ? " is-on" : ""}`} onClick={() => setAddingBond((value) => !value)}>
-                {addingBond ? "Close" : "Add ISB"}
-              </button>
               <button type="button" className={`dk-btn${uploadingDocs ? " is-on" : ""}`} onClick={() => setUploadingDocs((value) => !value)}>
                 {uploadingDocs ? "Close documents" : "Upload documents"}
               </button>
@@ -545,6 +605,9 @@ export default function BondsPage({ embedded = false, toggle }: { embedded?: boo
                 {listed.length} bond{listed.length === 1 ? "" : "s"} · {card?.sort === "premium" ? "highest premium first" : "soonest expiry first"} · click a row to open the bond and its ISB copies
               </p>
             </div>
+            <button type="button" className="dk-ghost" disabled={!listed.length} onClick={() => exportIsbExcel(listed)} title="Download this list as Excel">
+              Export Excel
+            </button>
             {card ? (
               <Link className="dk-ghost" to={allHref} preventScrollReset>
                 All bonds
