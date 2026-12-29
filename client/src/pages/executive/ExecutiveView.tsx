@@ -1052,7 +1052,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
                         </td>
                       </tr>
                       {open ? (
-                        <tr className="pt-detail-row">
+                        <tr className={`pt-detail-row ${tone}`}>
                           <td colSpan={9} data-label="">
                             <TenderSummary tender={tender} names={names} tz={tz} now={now} />
                           </td>
