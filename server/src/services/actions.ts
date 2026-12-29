@@ -226,11 +226,14 @@ export async function taskAction(actor: User, formData: FormData): Promise<Actio
       });
     }
     else if (intent === "close") await domain.closeBusiness(actor, tenderId, notes);
-    else if (intent === "deadline-participated" || intent === "deadline-not-participated") {
-      const result = await domain.resolveDeadlineMiss(actor, tenderId, intent === "deadline-participated" ? "participated" : "not-participated", notes);
+    else if (intent === "deadline-participated" || intent === "deadline-reparticipated" || intent === "deadline-not-participated") {
+      const choice = intent === "deadline-not-participated" ? "not-participated" : intent === "deadline-reparticipated" ? "re-participated" : "participated";
+      const result = await domain.resolveDeadlineMiss(actor, tenderId, choice, notes);
       return {
         ok: result.reopened
-          ? "Marked as participated. Steps are open again — each owner can upload on their step."
+          ? choice === "re-participated"
+            ? "Marked as re-participated. Steps are open again — each owner can upload on their step."
+            : "Marked as participated. Steps are open again — each owner can upload on their step."
           : "Marked as not participated. All steps for this tender are closed.",
       };
     } else if (intent === "outcome") {

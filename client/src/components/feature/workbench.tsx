@@ -109,17 +109,27 @@ function SendBack({ tenderId, taskId }: { tenderId: string; taskId: string }) {
 
 /**
  * On "Not Bid — Deadline Missed": say whether the team participated (reopen steps + upload)
- * or did not (close every step).
+ * or did not (close every step). Rejected tenders show Participated first, then Re-participated.
  */
-export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
+export function DeadlineMissPanel({
+  tenderId,
+  mode = "missed",
+}: {
+  tenderId: string;
+  mode?: "missed" | "rejected" | "again";
+}) {
+  const again = mode === "again";
+  const rejected = mode === "rejected";
   const [state, action] = useActionState(async (_previous: ActionState | null, formData: FormData) => {
     const result = await taskAction(null, formData);
     if (result?.ok) {
       const intent = String(formData.get("intent") || "");
       fxToast(
-        intent === "deadline-participated"
-          ? "Participated — steps reopened. Each owner can upload on their step."
-          : "Not participated — this tender’s steps are closed.",
+        intent === "deadline-not-participated"
+          ? "Not participated — this tender’s steps are closed."
+          : intent === "deadline-reparticipated"
+            ? "Re-participated — steps reopened. Each owner can upload on their step."
+            : "Participated — steps reopened. Each owner can upload on their step.",
       );
       window.setTimeout(() => window.location.reload(), 400);
     }
@@ -129,8 +139,14 @@ export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
     <section className="panel deadline-miss-panel">
       <header className="panel-head">
         <div>
-          <h2>Bid deadline missed</h2>
-          <p className="muted">Did Coal &amp; Ash participate on the portal before the deadline?</p>
+          <h2>{again ? "Re-participate" : rejected ? "Rejected tender" : "Bid deadline missed"}</h2>
+          <p className="muted">
+            {again
+              ? "This tender was closed earlier. Re-participate to open the steps again."
+              : rejected
+                ? "This tender was rejected. Participate to open it again so each step owner can continue."
+                : "Did Coal & Ash participate on the portal before the deadline?"}
+          </p>
         </div>
       </header>
       <div className="deadline-miss-actions">
@@ -138,20 +154,45 @@ export function DeadlineMissPanel({ tenderId }: { tenderId: string }) {
           <input type="hidden" name="tenderId" value={tenderId} />
           <label className="wide">
             Note (optional)
-            <textarea name="notes" rows={2} placeholder="Portal reference, why it was marked missed, or why you are not bidding" />
+            <textarea
+              name="notes"
+              rows={2}
+              placeholder={again || rejected ? "Why this tender is being opened again" : "Portal reference, why it was marked missed, or why you are not bidding"}
+            />
           </label>
           {state?.error ? <p className="banner bad wide">{state.error}</p> : null}
           <div className="actions wide">
-            <Submit name="intent" value="deadline-participated">
-              Participated — reopen steps &amp; upload
-            </Submit>
-            <Submit name="intent" value="deadline-not-participated" variant="ghost">
-              Not participated — close all steps
-            </Submit>
+            {again ? (
+              <Submit name="intent" value="deadline-reparticipated">
+                Re-participated — reopen steps &amp; upload
+              </Submit>
+            ) : (
+              <Submit name="intent" value="deadline-participated">
+                Participated — reopen steps &amp; upload
+              </Submit>
+            )}
+            {mode === "missed" ? (
+              <Submit name="intent" value="deadline-not-participated" variant="ghost">
+                Not participated — close all steps
+              </Submit>
+            ) : null}
           </div>
           <p className="muted wide">
-            <b>Participated</b> opens the tender again so each step owner can continue and upload on their step.{" "}
-            <b>Not participated</b> closes every open step for this tender.
+            {again ? (
+              <>
+                <b>Re-participated</b> opens the tender again so each step owner can continue and upload on their step.
+              </>
+            ) : (
+              <>
+                <b>Participated</b> opens the tender again so each step owner can continue and upload on their step.
+                {mode === "missed" ? (
+                  <>
+                    {" "}
+                    <b>Not participated</b> closes every open step for this tender.
+                  </>
+                ) : null}
+              </>
+            )}
           </p>
         </form>
       </div>

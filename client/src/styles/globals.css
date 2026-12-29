@@ -1757,6 +1757,8 @@ a.count-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px -14px 
 
 /* panels */
 .dk-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+.dk-main.is-table { grid-template-columns: minmax(0, 1fr); }
+.dk-main.is-table .dk-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .dk-side { display: grid; gap: 18px; min-width: 0; }
 .dk-panel { min-width: 0; padding: 18px; border-radius: 16px; background: #fff; border: 1px solid #e5eaf1; box-shadow: 0 10px 26px -18px rgba(15, 23, 42, 0.3); animation: fadeUp 0.6s 0.5s both; scroll-margin-top: 84px; }
 .dk-panel-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -1890,6 +1892,7 @@ a.count-card:hover { transform: translateY(-3px); box-shadow: 0 14px 28px -14px 
 .dk-health a.is-on { border-color: #0b4f8a; background: #f5f9ff; box-shadow: 0 0 0 2px #0b4f8a; }
 
 @media (max-width: 1280px) { .dk-main { grid-template-columns: minmax(0, 1fr); } .dk-side { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 860px) { .dk-main.is-table .dk-side { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) { .dk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dk-health { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 860px) {
   .dk-hero { flex-direction: column; padding: 24px 20px 40px; }
@@ -3010,6 +3013,51 @@ tr.site-detail-row > td { background: var(--paper); padding: 0; }
 }
 .tc-main { text-decoration: none; }
 .tc-ref { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cards / Table tabs on the pipeline tender list */
+.pt-view { display: inline-flex; gap: 3px; padding: 3px; border-radius: 12px; background: #f1f5f9; border: 1px solid #e2e8f0; flex: 0 0 auto; }
+.pt-view button { height: 34px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 0.82rem; font-weight: 700; color: #475569; cursor: pointer; }
+.pt-view button.is-on { background: #0b4f8a; color: #fff; }
+.pt-wrap { margin-top: 4px; max-width: 100%; overflow-x: auto; }
+.pt-table { width: 100%; min-width: 1120px; table-layout: fixed; }
+.pt-table th,
+.pt-table td { vertical-align: top; padding: 12px 10px; overflow: visible; white-space: normal; }
+.pt-table th:nth-child(1), .pt-table td:nth-child(1) { width: 58px; white-space: nowrap; }
+.pt-table th:nth-child(2), .pt-table td:nth-child(2) { width: 16%; }
+.pt-table th:nth-child(3), .pt-table td:nth-child(3) { width: 24%; }
+.pt-table th:nth-child(4), .pt-table td:nth-child(4) { width: 14%; }
+.pt-table th:nth-child(5), .pt-table td:nth-child(5) { width: 108px; white-space: nowrap; }
+.pt-table th:nth-child(6), .pt-table td:nth-child(6) { width: 112px; }
+.pt-table th:nth-child(7), .pt-table td:nth-child(7) { width: 92px; white-space: nowrap; }
+.pt-table th:nth-child(8), .pt-table td:nth-child(8) { width: 118px; }
+.pt-table th:nth-child(9), .pt-table td:nth-child(9) { width: 156px; }
+.pt-table .rid,
+.pt-table .pt-id {
+  display: block; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+  line-height: 1.35; color: #c2410c;
+}
+.pt-table .rt-title,
+.pt-table .pt-project {
+  display: block; overflow: visible; -webkit-line-clamp: unset; line-clamp: unset;
+  white-space: normal; overflow-wrap: anywhere; word-break: break-word; line-height: 1.4;
+}
+.pt-table .pt-client { display: block; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.pt-table td.act { position: static; white-space: nowrap; overflow: visible; background: transparent; }
+.pt-table .tc-actions { flex-wrap: wrap; justify-content: flex-end; }
+.pt-table .num { text-align: right; }
+.pt-row.is-open { background: #f8fbff; }
+.pt-row.is-late td:first-child { box-shadow: inset 3px 0 0 #ef4444; }
+.pt-row .tc-due { display: inline-block; margin-top: 4px; }
+.pt-detail-row > td { padding: 8px 12px 16px; background: #fbfdff; white-space: normal; }
+@media (max-width: 860px) {
+  #recent-tenders .dk-panel-head { align-items: flex-start; }
+  #recent-tenders .dk-panel-head > div:not(.pt-view) { flex: 1 1 calc(100% - 56px); }
+  #recent-tenders .dk-panel-head .pt-view { width: 100%; flex: 1 1 100%; }
+  #recent-tenders .dk-panel-head .pt-view button { flex: 1; }
+}
+@media (max-width: 760px) {
+  .pt-table .num { text-align: left; }
+}
 
 /* Websites as cards (Portals → All websites) */
 .ws-empty { margin: 10px 0; }

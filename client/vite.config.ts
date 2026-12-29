@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
       alias: { "@client": path.resolve(__dirname, "src") },
     },
     server: {
+      host: true,
       port: 5173,
       proxy: {
         "/api": { target: api, changeOrigin: true, timeout: 0, proxyTimeout: 0 },
@@ -24,6 +25,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     preview: {
+      host: true,
       port: 5173,
       proxy: {
         "/api": { target: api, changeOrigin: true, timeout: 0, proxyTimeout: 0 },

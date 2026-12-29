@@ -13,6 +13,7 @@ import { FxLink } from "@client/components/feature/fx-link";
 import type { CardFx } from "@client/components/feature/fx";
 import { PeriodPicker, inPeriod, resolvePeriod } from "@client/components/feature/period-picker";
 import { GemResults } from "@client/components/feature/gem-results";
+import { downloadXlsx } from "@client/utils/xlsx";
 
 const EMD_DONE = ["COMPLETED", "SUBMITTED_EVIDENCE"];
 
@@ -146,6 +147,77 @@ function usableTenderNumber(value: string | undefined) {
 function fieldNumber(tender: { fields?: { fieldKey: string; correctedValue: string; extractedValue: string }[] }, key: string) {
   const field = tender.fields?.find((item) => item.fieldKey === key);
   return usableTenderNumber(field?.correctedValue || field?.extractedValue);
+}
+
+/** DD-MM-YYYY for Excel date columns. */
+const excelDay = (date: Date | null | undefined) => {
+  if (!date) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "numeric" }).formatToParts(date);
+  const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${pick("day")}-${pick("month")}-${pick("year")}`;
+};
+
+function pipelineStatus(tender: { overallStatus: string; closureReason?: string }) {
+  if (tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && /not participated/i.test(tender.closureReason ?? "")) return "Not participated";
+  return SHORT[tender.overallStatus]?.[0] ?? OVERALL[tender.overallStatus]?.label ?? tender.overallStatus;
+}
+
+function tenderSearchText(tender: {
+  projectName?: string;
+  recordId?: string;
+  tenderRef?: string;
+  externalTenderId?: string;
+  clientName?: string;
+  location?: string;
+  portalName?: string;
+}) {
+  return [tender.projectName, tender.recordId, tender.tenderRef, tender.externalTenderId, tender.clientName, tender.location, tender.portalName].join(" ").toLowerCase();
+}
+
+function exportPipelineExcel(rows: Row[], filters: [string, string][]) {
+  const header = [
+    "S No.",
+    "Record ID",
+    "Tender ID",
+    "Project",
+    "Client",
+    "Location",
+    "Category",
+    "Tender type",
+    "Portal",
+    "Status",
+    "Received",
+    "Bid closes",
+    "Estimated value",
+    "EMD type",
+    "Costing",
+    "EMD",
+    "Bid",
+  ];
+  const body = rows.map((tender, index) => [
+    index + 1,
+    tender.recordId,
+    tenderRef(tender) || tender.recordId,
+    tender.projectName || "",
+    tender.clientName || "",
+    tender.location || "",
+    tender.businessLine === "COAL" ? "Coal" : tender.businessLine === "ASH" ? "Ash" : tender.businessLine || "",
+    fieldNumber(tender, "tender_category") || LINES.find((item) => item.key === tenderLine(tender))?.label || "",
+    tender.portalName || (tender.source === "CRAWLER" ? "Portal" : "Manual upload"),
+    pipelineStatus(tender),
+    excelDay(tender.createdAt),
+    excelDay(tender.bidSubmissionEnd),
+    tender.estimatedValue ?? "",
+    EMD_TYPE[tender.emdType] ?? tender.emdType ?? "",
+    COSTING[tender.costingStatus]?.label ?? tender.costingStatus ?? "",
+    EMD[tender.emdStatus]?.label ?? tender.emdStatus ?? "",
+    BID[tender.bidStatus]?.label ?? tender.bidStatus ?? "",
+  ]);
+  const stamp = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  downloadXlsx(`pipeline-tenders-${stamp}.xlsx`, [
+    { name: "Pipeline", rows: [header, ...body], styles: ["h"], freezeHeader: true },
+    { name: "Filters", rows: [["Filter", "Value"], ...filters], styles: ["h"], freezeHeader: true },
+  ]);
 }
 
 function numberFromTitle(title: string | undefined) {
@@ -350,7 +422,16 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   };
   const resetFilters = () => {
     setDraft("");
-    setSearch(new URLSearchParams(), { replace: true, preventScrollReset: true });
+    const next = new URLSearchParams();
+    if (search.get("view") === "table") next.set("view", "table");
+    setSearch(next, { replace: true, preventScrollReset: true });
+  };
+  const listView = search.get("view") === "table" ? "table" : "cards";
+  const setListView = (view: "cards" | "table") => {
+    const next = new URLSearchParams(search);
+    if (view === "table") next.set("view", "table");
+    else next.delete("view");
+    setSearch(next, { replace: true, preventScrollReset: true });
   };
   const stageHref = (key?: string, hash = "recent-tenders") => {
     const next = new URLSearchParams(search);
@@ -384,10 +465,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
     if (filter.emd && tender.emdType !== filter.emd) return false;
     if (filter.portal && (tender.portalName || tender.source) !== filter.portal) return false;
     if (filter.owner && !ownersOf(tender).has(filter.owner)) return false;
-    if (needle) {
-      const text = [tender.projectName, tender.recordId, tender.tenderRef, tender.externalTenderId, tender.clientName, tender.location, tender.portalName].join(" ").toLowerCase();
-      if (!text.includes(needle)) return false;
-    }
+    if (needle && !tenderSearchText(tender).includes(needle)) return false;
     return true;
   });
   const distinct = (pick: (tender: Row) => string) => [...new Set(everyTender.map(pick).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -487,6 +565,22 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
   const currentPage = pageFor !== filterKey ? 1 : Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const shownRows = rows.slice(pageStart, pageStart + PAGE_SIZE);
+  const exportSearch = draft.trim().toLowerCase();
+  const exportRows = exportSearch && exportSearch !== needle ? rows.filter((tender) => tenderSearchText(tender).includes(exportSearch)) : rows;
+  const exportFilters: [string, string][] = [
+    ["Category", lineLabel || "All"],
+    ["Period", period.from ? period.detail : "All dates"],
+    ["Date by", byDeadline ? "Deadline" : "Received"],
+    ["Status", selected?.label || "All statuses"],
+    ["Card", focusLabel || "All tenders"],
+    ["Client", filter.client || "All clients"],
+    ["Portal / type", filter.portal || "All types"],
+    ["EMD type", filter.emd ? EMD_TYPE[filter.emd] ?? filter.emd : "All EMD types"],
+    ["Now with", filter.owner ? names.get(filter.owner) ?? "Unknown" : "Anyone"],
+    ["Search", draft.trim() || filter.q || ""],
+    ["Tenders exported", String(exportRows.length)],
+  ];
+  const exportFiltered = () => exportPipelineExcel(exportRows, exportFilters);
   const goPage = (next: number) => {
     setPage(next);
     setOpenRow(null);
@@ -553,6 +647,9 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
         <div className="dk-hero-tools">
           {toggle}
           <PeriodPicker value={filter.period || "all"} onChange={(key) => setFilter("period", key)} earliest={earliest} compact align="right" />
+          <button type="button" className="dk-btn" disabled={!exportRows.length} onClick={exportFiltered} title={`Download the ${exportRows.length} filtered tenders as Excel`}>
+            Export Excel
+          </button>
         </div>
         <nav className="line-switch-wrap" aria-label="Tender category">
           <div className="isb-switch line-switch line-family-toggle">
@@ -791,7 +888,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
         <BranchPanel branch={selected.key} rows={rows} names={names} tz={tz} now={now} back={stageHref()} />
       ) : null}
 
-      <div className="dk-main">
+      <div className={`dk-main${listView === "table" ? " is-table" : ""}`}>
         <section className="dk-panel" id="recent-tenders">
           <header className="dk-panel-head">
             <span className="dk-panel-icon">
@@ -810,6 +907,17 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
                 All tenders
               </Link>
             ) : null}
+            <div className="pt-view" role="tablist" aria-label="Tender list view">
+              <button type="button" role="tab" aria-selected={listView === "cards"} className={listView === "cards" ? "is-on" : ""} onClick={() => setListView("cards")}>
+                Cards
+              </button>
+              <button type="button" role="tab" aria-selected={listView === "table"} className={listView === "table" ? "is-on" : ""} onClick={() => setListView("table")}>
+                Table
+              </button>
+            </div>
+            <button type="button" className="dk-btn" disabled={!exportRows.length} onClick={exportFiltered} title={`Download the ${exportRows.length} filtered tenders as Excel`}>
+              Export Excel
+            </button>
             {pageCount > 1 ? (
               <span className="dk-page-count">
                 Page {currentPage} of {pageCount}
@@ -817,6 +925,7 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
             ) : null}
           </header>
           {shownRows.length === 0 ? <p className="dk-empty tc-empty">No tenders match these filters.</p> : null}
+          {listView === "cards" ? (
           <ul className="tc-grid">
             {shownRows.map((tender, index) => {
               const [baseLabel, tone] = SHORT[tender.overallStatus] ?? [OVERALL[tender.overallStatus]?.label ?? tender.overallStatus, "gray"];
@@ -886,6 +995,76 @@ export function ExecutiveView({ user, group, data, toggle }: { user: { name: str
               );
             })}
           </ul>
+          ) : (
+          <div className="rt-wrap pt-wrap">
+            <table className="rt-table pt-table">
+              <thead>
+                <tr>
+                  <th>S No.</th>
+                  <th>Tender ID</th>
+                  <th>Project</th>
+                  <th>Client</th>
+                  <th>Received</th>
+                  <th>Bid closes</th>
+                  <th>Est. value</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {shownRows.map((tender, index) => {
+                  const [baseLabel, tone] = SHORT[tender.overallStatus] ?? [OVERALL[tender.overallStatus]?.label ?? tender.overallStatus, "gray"];
+                  const label = tender.overallStatus === "NOT_BID_DEADLINE_MISSED" && /not participated/i.test(tender.closureReason) ? "Not participated" : baseLabel;
+                  const late = tender.tasks.some((task) => task.dueAt && task.dueAt.getTime() < now);
+                  const open = openRow === tender.id;
+                  const toggleRow = () => setOpenRow(open ? null : tender.id);
+                  return (
+                    <Fragment key={tender.id}>
+                      <tr className={`rt-row pt-row ${tone}${open ? " is-open" : ""}${late ? " is-late" : ""}`} style={{ "--r": Math.min(index, 12) } as CSSProperties}>
+                        <td data-label="S No.">{pageStart + index + 1}</td>
+                        <td data-label="Tender ID">
+                          <Link className="rid pt-id" to={`/tenders/${tender.id}`} title={`Tender ID · record ${tender.recordId}`}>
+                            {tenderRef(tender) || tender.recordId}
+                          </Link>
+                        </td>
+                        <td data-label="Project">
+                          <Link className="rt-title pt-project" to={`/tenders/${tender.id}`} title={tender.projectName}>
+                            {tender.projectName || "Untitled"}
+                          </Link>
+                        </td>
+                        <td data-label="Client"><span className="pt-client" title={tender.clientName}>{tender.clientName || "Client not set"}</span></td>
+                        <td data-label="Received">{formatDay(tender.createdAt, tz)}</td>
+                        <td data-label="Bid closes">
+                          {formatDay(tender.bidSubmissionEnd, tz)}
+                          <Countdown end={tender.bidSubmissionEnd} now={now} />
+                        </td>
+                        <td className="num" data-label="Est. value">{inr(tender.estimatedValue)}</td>
+                        <td data-label="Status"><span className={`dk-pill ${tone}`}>{label}</span></td>
+                        <td className="act" data-label="">
+                          <span className="tc-actions">
+                            <Link to={`/tenders/${tender.id}`} className="tc-open" title="Open the tender record">
+                              <Icon name="eye" /> Open
+                            </Link>
+                            <button type="button" className={`tc-more${open ? " is-on" : ""}`} onClick={toggleRow} aria-expanded={open}>
+                              {open ? "Hide" : "Details"} <Icon name="chevron" />
+                            </button>
+                          </span>
+                        </td>
+                      </tr>
+                      {open ? (
+                        <tr className="pt-detail-row">
+                          <td colSpan={9} data-label="">
+                            <TenderSummary tender={tender} names={names} tz={tz} now={now} />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          )}
           {pageCount > 1 ? (
             <nav className="dk-pages" aria-label="Recent tenders pages">
               <span>

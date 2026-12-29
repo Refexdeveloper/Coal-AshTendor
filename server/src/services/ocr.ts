@@ -244,9 +244,14 @@ async function linkProblem(url: string) {
   try {
     const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(15_000) });
     if (response.ok) return "";
-    return `Unfyd could not download the document: ${base} answered ${response.status}. ${fix}`;
+    // Some tunnels reject HEAD; confirm with GET before treating the file as missing.
+    const get = await fetch(url, { method: "GET", signal: AbortSignal.timeout(15_000) });
+    if (get.ok) return "";
+    return `Unfyd could not download the document: ${base} answered ${get.status}. ${fix}`;
   } catch {
-    return `Unfyd could not download the document: ${base} did not answer. ${fix}`;
+    // This machine can fail the tunnel hostname on IPv6/DNS while Unfyd can still download it.
+    // Leave the POST to Unfyd; its response is the real extract or error.
+    return "";
   }
 }
 

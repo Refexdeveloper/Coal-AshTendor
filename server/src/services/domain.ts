@@ -2849,11 +2849,19 @@ async function markMissed(tenderId: string, source: string) {
 /**
  * After "Not Bid — Deadline Missed": Participated reopens steps so bid evidence can be uploaded;
  * Not participated closes every open step for good.
+ * Rejected tenders use the same reopen: first Participated, then Re-participated if it closes again.
  */
-export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice: "participated" | "not-participated", notes = "") {
+export async function resolveDeadlineMiss(
+  actor: Actor,
+  tenderId: string,
+  choice: "participated" | "not-participated" | "re-participated",
+  notes = "",
+) {
   const tender = await db.tender.findUnique({ where: { id: tenderId } });
-  if (!tender || tender.overallStatus !== "NOT_BID_DEADLINE_MISSED") {
-    throw new WorkflowError("This tender is not sitting on a missed bid deadline.");
+  const missed = tender?.overallStatus === "NOT_BID_DEADLINE_MISSED";
+  const rejected = tender?.overallStatus === "REJECTED_CLOSED";
+  if (!tender || (!missed && !rejected)) {
+    throw new WorkflowError("This tender is not sitting on a missed bid deadline or a rejection.");
   }
   const canDecide =
     MANAGER_ROLES.includes(actor.role) ||
@@ -2864,6 +2872,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
   if (!canDecide) throw new WorkflowError("You cannot decide participation on this tender.");
 
   if (choice === "not-participated") {
+    if (!missed) throw new WorkflowError("Not participated is only for a missed bid deadline.");
     const reason = notes.trim() || "Not participated — bid deadline missed and the team confirmed no bid was made.";
     await db.$transaction(async (tx) => {
       await tx.tender.update({
@@ -2886,17 +2895,23 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
     return { choice, reopened: false };
   }
 
-  // Participated: reopen the tender so costing/EMD/bid steps and uploads can continue.
-  const overallStatus =
-    tender.relevanceStatus === "APPROVED"
+  const again = choice === "re-participated" || /not participated/i.test(tender.closureReason || "");
+  const reopenRelevance = rejected || tender.relevanceStatus === "REJECTED";
+  // Participated / Re-participated: reopen the tender so costing/EMD/bid steps and uploads can continue.
+  const overallStatus = reopenRelevance
+    ? "PENDING_RELEVANCE"
+    : tender.relevanceStatus === "APPROVED"
       ? tender.costingStatus === "APPROVED" && ["COMPLETED", "SUBMITTED_EVIDENCE"].includes(tender.emdStatus) && tender.submitterId
         ? "READY_TO_BID"
         : "APPROVED_IN_PROGRESS"
       : tender.relevanceStatus === "PENDING"
         ? "PENDING_RELEVANCE"
         : "DATA_VALIDATION_REQUIRED";
-  const detail = notes.trim() || "Participated — tender reopened so remaining steps and bid evidence upload can continue.";
-  const closedAt = tender.closedAt;
+  const detail =
+    notes.trim() ||
+    (again
+      ? "Re-participated — tender reopened so remaining steps and bid evidence upload can continue."
+      : "Participated — tender reopened so remaining steps and bid evidence upload can continue.");
   let reopenedTasks: WorkflowTask[] = [];
   await db.$transaction(async (tx) => {
     await tx.tender.update({
@@ -2908,6 +2923,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
         lateBidAllowed: true,
         closedAt: null,
         closureReason: "",
+        ...(reopenRelevance ? { relevanceStatus: "PENDING", relevanceOverdue: false } : {}),
       },
     });
     await tx.bidSubmission.upsert({
@@ -2923,9 +2939,28 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
         where: { id: { in: reopenIds } },
         data: { status: "IN_PROGRESS", comments: detail, completedAt: null, completedById: "" },
       });
-      reopenedTasks = await tx.workflowTask.findMany({ where: { id: { in: reopenIds } } });
     }
-    await audit(tx, { tenderId, actor, action: "Participated after deadline miss", entity: "Tender", detail });
+    if (reopenRelevance) {
+      const lastRelevance = await tx.workflowTask.findFirst({
+        where: { tenderId, stage: "RELEVANCE" },
+        orderBy: { createdAt: "desc" },
+      });
+      if (lastRelevance && !WORKABLE.includes(lastRelevance.status)) {
+        await tx.workflowTask.update({
+          where: { id: lastRelevance.id },
+          data: { status: "IN_PROGRESS", decision: "", comments: detail, completedAt: null, completedById: "" },
+        });
+        if (!reopenIds.includes(lastRelevance.id)) reopenIds.push(lastRelevance.id);
+      }
+    }
+    if (reopenIds.length) reopenedTasks = await tx.workflowTask.findMany({ where: { id: { in: reopenIds } } });
+    await audit(tx, {
+      tenderId,
+      actor,
+      action: again ? "Re-participated" : rejected ? "Participated after rejection" : "Participated after deadline miss",
+      entity: "Tender",
+      detail,
+    });
   });
   // Put Ranjana / Vishesh / Sundaralingam (current Ash reviewers) back on open Relevance.
   await repairRelevanceAssignees(tenderId);
@@ -2937,7 +2972,7 @@ export async function resolveDeadlineMiss(actor: Actor, tenderId: string, choice
     });
     if (openRelevance.length) await notifyTasks(tenderId, openRelevance, calendar);
   }
-  if (tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
+  if (!reopenRelevance && tender.relevanceStatus === "APPROVED") await evaluateReadiness(tenderId);
   await ensureStepAfterParticipation(tenderId);
   return { choice, reopened: true };
 }

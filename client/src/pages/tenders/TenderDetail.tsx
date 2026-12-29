@@ -468,13 +468,18 @@ export default function TenderPage() {
   const tz = calendar.timeZone;
   const closed = CLOSED_OVERALL.includes(tender.overallStatus);
   const deadlineMissed = tender.overallStatus === "NOT_BID_DEADLINE_MISSED";
-  const canResolveMiss =
-    deadlineMissed &&
-    (MANAGER_ROLES.includes(actor.role) ||
-      actor.role === "GROUP_CEO" ||
-      actor.role === "BID_SUBMITTER" ||
-      actor.id === tender.submitterId ||
-      actor.id === tender.createdById);
+  const rejectedClosed = tender.overallStatus === "REJECTED_CLOSED";
+  const notParticipated = /not participated/i.test(tender.closureReason || "");
+  const participatedBefore = tender.audits.some((entry) => /^(Participated after|Re-participated)/i.test(entry.action));
+  const canDecideParticipation =
+    MANAGER_ROLES.includes(actor.role) ||
+    actor.role === "GROUP_CEO" ||
+    actor.role === "BID_SUBMITTER" ||
+    actor.id === tender.submitterId ||
+    actor.id === tender.createdById;
+  const canResolveMiss = deadlineMissed && canDecideParticipation;
+  const canReopenRejected = rejectedClosed && canDecideParticipation;
+  const participationMode = notParticipated || participatedBefore ? "again" : rejectedClosed ? "rejected" : "missed";
   const adminExtend = deadlineMissed && actor.role === "ADMIN";
   const checklist = data.checklist;
   const notice = tender.documents.find((document) => document.docType === "NOTICE");
@@ -708,18 +713,22 @@ export default function TenderPage() {
       {tender.ocrStatus === "FAILED" && tender.documents.length ? (
         <p className="banner bad">Text could not be read from the upload. Enter the fields in Tender details, or upload a readable copy. The workflow stays open.</p>
       ) : null}
-      {canResolveMiss ? <DeadlineMissPanel tenderId={tender.id} /> : null}
+      {canResolveMiss || canReopenRejected ? <DeadlineMissPanel tenderId={tender.id} mode={participationMode} /> : null}
       {adminExtend ? (
         <p className="banner warn">
           Optional: change <b>Bid submission end date</b> to a later date and time, then save — or use Participated / Not participated above.
         </p>
-      ) : closed && !deadlineMissed ? (
+      ) : closed && !deadlineMissed && !canReopenRejected ? (
         <p className="banner neutral">
           <b>Closed — {OVERALL[tender.overallStatus]?.label ?? tender.overallStatus}.</b> {tender.closureReason || tender.outcomeNotes}
         </p>
       ) : deadlineMissed && !canResolveMiss ? (
         <p className="banner bad">
           <b>Not Bid — Deadline Missed.</b> {tender.closureReason || "Waiting for participation decision from the submitter or a manager."}
+        </p>
+      ) : rejectedClosed && !canReopenRejected ? (
+        <p className="banner neutral">
+          <b>Closed — {OVERALL[tender.overallStatus]?.label ?? tender.overallStatus}.</b> {tender.closureReason || tender.outcomeNotes}
         </p>
       ) : null}
 

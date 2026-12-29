@@ -48,6 +48,7 @@ const SUCCESS: Record<string, { message: string; celebrate?: boolean }> = {
   "emd-clarify": { message: "Letter details and documents saved. The EMD task was created." },
   bid: { message: "Bid submission recorded.", celebrate: true },
   "deadline-participated": { message: "Participated — steps reopened. Each owner can upload on their step.", celebrate: true },
+  "deadline-reparticipated": { message: "Re-participated — steps reopened. Each owner can upload on their step.", celebrate: true },
   "step-upload": { message: "Step document uploaded." },
   "deadline-not-participated": { message: "Not participated — this tender’s steps are closed." },
   exception: { message: "Exception closed." },
